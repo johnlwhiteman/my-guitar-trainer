@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'">
+  <title>Guitar</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <!-- Shown at start-up. Empty for now. -->
+    <section id="view-home" class="view"></section>
+
+    <section id="view-tuner" class="view" aria-labelledby="tuner-title" hidden>
+      <h1 id="tuner-title" class="title">Tuner</h1>
+      <div class="toolbar">
+        <button type="button" id="listen" class="icon" aria-pressed="false" title="Microphone" aria-label="Microphone">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/></svg>
+        </button>
+        <label>Tuning <select id="tuning"></select></label>
+        <label>Sound <select id="sound"></select></label>
+      </div>
+      <fieldset id="cycle" class="toolbar cycle">
+        <legend class="unseen">Go through the strings</legend>
+        <button type="button" id="cycle-start">Auto Cycle</button>
+        <button type="button" id="cycle-pause">Stay</button>
+        <button type="button" id="cycle-stop">Stop</button>
+        <button type="button" id="cycle-loop">Loop</button>
+        <div class="stepper" role="group" aria-labelledby="cycle-seconds-label">
+          <label for="cycle-seconds" id="cycle-seconds-label">Seconds on Each String</label>
+          <button type="button" id="cycle-seconds-down" aria-label="Fewer seconds">−</button>
+          <input type="number" id="cycle-seconds" min="1" max="60" step="1" value="5">
+          <button type="button" id="cycle-seconds-up" aria-label="More seconds">+</button>
+        </div>
+      </fieldset>
+
+      <div class="gauges">
+        <div id="note" class="note"><span id="note-name">–</span><span id="note-octave" class="octave"></span></div>
+        <div id="tuning-meter" class="dial"></div>
+      </div>
+      <p id="tuner-message" class="message" role="status"></p>
+      <p id="tuner-detail" class="detail"></p>
+
+      <div id="fretboard"></div>
+
+      <button type="button" id="tuner-device" class="device" data-command="settings" data-page="io"></button>
+      <div id="tuner-level"></div>
+    </section>
+
+    <section id="view-metronome" class="view" aria-labelledby="metronome-title" hidden>
+      <h1 id="metronome-title" class="title">Metronome</h1>
+      <div class="toolbar"><label>Style <select id="face-choice"></select></label></div>
+
+      <div id="face" class="stage"></div>
+      <div id="tap-stage" class="stage" hidden>
+        <button type="button" id="tap-pad" class="tap-pad">
+          <span id="tap-guess" class="tap-guess">–</span>
+          <span id="tap-hint"></span>
+          <span id="tap-level"></span>
+          <span id="tap-mic" class="hint"></span>
+        </button>
+      </div>
+
+      <div id="beats" class="beats" role="group" aria-label="Beats in the bar"></div>
+      <p class="hint">Click a beat to accent it, silence it or set it back to normal</p>
+
+      <div class="tempo">
+        <div class="stepper" role="group" aria-labelledby="bpm-label">
+          <label for="bpm" id="bpm-label">BPM</label>
+          <button type="button" id="bpm-down" aria-label="Slower">−</button>
+          <input type="number" id="bpm" min="30" max="250" step="1">
+          <button type="button" id="bpm-up" aria-label="Faster">+</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <label>Time signature <select id="meter"></select></label>
+        <label>Subdivisions <select id="parts"></select></label>
+      </div>
+      <div class="controls">
+        <button type="button" id="metronome-start" class="primary">Start</button>
+        <button type="button" id="metronome-tap" aria-pressed="false">Tap</button>
+        <button type="button" id="metronome-mute" aria-pressed="false">Mute</button>
+        <label class="volume">Volume <input type="range" id="volume" min="0" max="100" step="1"></label>
+      </div>
+    </section>
+
+    <section id="view-tabs" class="view top" aria-label="Tab Editor" hidden>
+      <div class="tab-tools" id="tab-bar">
+      <div class="tab-row" id="tab-main">
+        <div id="tab-book"></div>
+        <div id="tab-files"></div>
+        <div id="tab-setup">
+          <label class="choice"><span>Tuning</span> <select id="tab-tuning" title="Tuning"></select></label>
+          <label><span>Capo</span> <input type="number" id="tab-capo" min="0" max="12" step="1" value="0" title="Capo, 0 to 12"></label>
+          <label class="choice"><span>Key</span> <select id="tab-key" title="Key"></select></label>
+          <button type="button" id="tab-guess-key" aria-label="Guess the Key"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L14 10M16.5 3V8M14 5.5H19M20 11V14M18.5 12.5H21.5M9 3V6M7.5 4.5H10.5"/></svg></button>
+          <label class="choice"><span>Time</span> <select id="tab-signature" title="Time Signature"></select></label>
+          <button type="button" id="tab-guess-signature" aria-label="Guess the Signature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L14 10M16.5 3V8M14 5.5H19M20 11V14M18.5 12.5H21.5M9 3V6M7.5 4.5H10.5"/></svg></button>
+        </div>
+        <div class="stepper" id="tab-zooming" role="group" aria-label="Zoom">
+          <button type="button" id="tab-zoom-down" title="Zoom Out" aria-label="Zoom Out">−</button>
+          <label><span>Zoom %</span> <input type="number" id="tab-zoom" min="50" max="200" step="10" value="100"></label>
+          <button type="button" id="tab-zoom-up" title="Zoom In" aria-label="Zoom In">+</button>
+        </div>
+      </div>
+      <div class="tab-icons" id="tab-icons">
+        <div id="tab-edits"></div>
+        <div id="tab-signs"></div>
+      </div>
+      <div class="tab-icons" id="tab-converting" hidden><button type="button" id="tab-convert">Convert to Tab</button><button type="button" id="tab-discard">Don’t Convert</button></div>
+      <div class="tab-heading">
+      <textarea id="tab-name" rows="1" placeholder="Untitled" aria-label="Tab Name" maxlength="80" spellcheck="false" autocomplete="off"></textarea>
+      <div class="tab-corner">
+        <button type="button" data-command="settings" data-page="tabs" title="Tab Settings" aria-label="Tab Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><circle cx="12" cy="12" r="6.6"/><path class="teeth" d="M12 5.4V3M12 21V18.6M5.4 12H3M21 12H18.6M7.3 7.3L5.6 5.6M18.4 18.4L16.7 16.7M7.3 16.7L5.6 18.4M18.4 5.6L16.7 7.3"/></svg>
+        </button>
+        <button type="button" id="tab-player" title="Player">
+          <svg viewBox="0 0 30 24" aria-hidden="true"><path d="M3 4.5V19.5L15 12ZM18 5H21.5V19H18ZM24.5 5H28V19H24.5Z"/></svg> Player
+        </button>
+        <button type="button" id="tab-tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.5L12 15.5L19 8.5"/></svg> <span></span></button>
+      </div>
+      </div>
+      </div>
+      <div id="tab-text" role="textbox" aria-multiline="true" aria-label="Tab in Text Format" contenteditable="plaintext-only" spellcheck="false" hidden></div>
+      <div id="segments" class="segments" tabindex="0" aria-label="Tab"></div>
+      <div popover id="tab-list" class="drop"></div>
+      <div popover id="tab-bars" class="drop" role="dialog" aria-labelledby="tab-bars-title">
+        <form>
+          <h3 id="tab-bars-title">Insert Bars</h3>
+          <label>How Many Bars <input type="number" id="bars-number" min="1" max="64" step="1" value="1" required></label>
+          <label id="bars-ask-signature">Time Signature <select id="bars-signature"></select></label>
+          <label>Show Beat Lines <input type="checkbox" id="bars-beats"></label>
+          <label>Show Vertical Lines between Bars <input type="checkbox" id="bars-lines"></label>
+          <button type="submit" class="primary">Insert</button>
+        </form>
+      </div>
+      <div popover id="tab-menu" class="drop" role="menu" aria-label="Tab">
+        <button type="button" role="menuitem" id="tab-menu-bars">Insert Bars</button>
+        <hr id="tab-menu-line">
+      </div>
+      <div hidden><div id="tab-transport"></div></div>
+    </section>
+
+    <section id="view-chords" class="view top" aria-label="Chord Editor" hidden>
+      <div class="chord-bar">
+        <input type="text" id="chord-search" placeholder="Search Chords" aria-label="Search Chords" maxlength="40" spellcheck="false" autocomplete="off">
+        <div id="chord-roots" role="group" aria-label="Root"></div>
+        <button type="button" class="device" data-command="settings" data-page="instrument" id="chord-instrument"></button>
+      </div>
+      <div class="chord-parts">
+        <div id="chord-list" role="group" aria-label="Chords"></div>
+        <div class="chord-shown">
+          <div class="chord-head">
+            <h2 id="chord-name"></h2>
+            <span id="chord-full"></span>
+            <div class="chord-key"><span>Root</span><span>Other Notes</span></div>
+            <button type="button" id="chord-play-all"></button>
+          </div>
+          <div id="chord-ways" role="group" aria-label="Ways to play it"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-ear-training" class="view" aria-labelledby="ear-title" hidden>
+      <h1 id="ear-title" class="title">Ear Training</h1>
+      <div class="toolbar">
+        <label>Mode <select id="ear-mode"><option>Practice</option><option disabled>Test</option></select></label>
+        <label>Reference Note <select id="ear-reference"></select></label>
+        <label>Voice <select id="ear-voice"></select></label>
+        <button type="button" id="ear-start" class="primary">Start</button>
+      </div>
+      <div id="ear-heard" class="heard"></div>
+      <p id="ear-message" class="message" role="status"></p>
+      <div id="ear-notes" class="notes" role="group" aria-label="Notes"></div>
+      <div id="ear-stats" class="stats"></div>
+      <button type="button" class="device" data-command="settings" data-page="io">Input: <span id="ear-device"></span></button>
+      <div id="ear-level"></div>
+    </section>
+  </main>
+
+  <p id="notice" class="notice" role="status"></p>
+
+  <dialog id="question" aria-labelledby="question-text">
+    <form method="dialog">
+      <p id="question-text"></p>
+      <input type="text" id="question-name" placeholder="Name" aria-label="Name" maxlength="80" autocomplete="off">
+      <div id="question-answers"></div>
+    </form>
+  </dialog>
+
+  <dialog id="preview" aria-labelledby="preview-title">
+    <div class="preview-bar">
+      <h2 id="preview-title">Print Preview</h2>
+      <span id="preview-count" role="status"></span>
+      <label>Paper <select id="preview-paper"><option value="Letter">Letter</option><option value="A4">A4</option></select></label>
+      <button type="button" id="preview-close">Cancel</button>
+      <button type="button" id="preview-print" class="primary">Print</button>
+    </div>
+    <div id="preview-pages" tabindex="0" aria-label="Pages"></div>
+  </dialog>
+
+  <dialog id="help" aria-labelledby="help-title">
+    <h2 id="help-title">How to Read Tabs</h2>
+    <div id="help-text"></div>
+    <form method="dialog" class="actions"><button type="submit" class="primary">Close</button></form>
+  </dialog>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog">
+      <h2 id="settings-title">Settings</h2>
+
+      <div class="switch pages" role="radiogroup" aria-labelledby="settings-title">
+        <label><input type="radio" name="page" value="instrument">Instrument</label>
+        <label><input type="radio" name="page" value="fretboard">Fretboard</label>
+        <label><input type="radio" name="page" value="tabs">Tabs</label>
+        <label><input type="radio" name="page" value="io">IO</label>
+      </div>
+
+      <div id="page-instrument" class="page">
+      <div class="field">
+        <label for="instrument">Instrument</label>
+        <select id="instrument"></select>
+      </div>
+      <div class="field" id="material-choice">
+        <label for="material">Strings</label>
+        <select id="material"></select>
+      </div>
+      <div class="field">
+        <label for="frets">Frets</label>
+        <div class="stepper" role="group" aria-label="Frets">
+          <button type="button" id="frets-down" aria-label="Fewer frets">−</button>
+          <input type="number" id="frets" min="20" max="24" step="1" value="22">
+          <button type="button" id="frets-up" aria-label="More frets">+</button>
+        </div>
+      </div>
+      <div class="field" role="radiogroup" aria-labelledby="hand-label">
+        <span id="hand-label">Hand</span>
+        <div class="switch">
+          <label><input type="radio" name="hand" value="right">Right Handed</label>
+          <label><input type="radio" name="hand" value="left">Left Handed</label>
+        </div>
+      </div>
+      <div class="field" role="radiogroup" aria-labelledby="reversed-label">
+        <span id="reversed-label">Reverse Strings</span>
+        <div class="switch">
+          <label><input type="radio" name="reversed" value="off">Off</label>
+          <label><input type="radio" name="reversed" value="on">On</label>
+        </div>
+      </div>
+      <div class="field">
+        <label for="capo">Capo</label>
+        <div class="stepper" role="group" aria-label="Capo">
+          <button type="button" id="capo-down" aria-label="Move capo down a fret">−</button>
+          <input type="number" id="capo" min="0" max="12" step="1" value="0">
+          <button type="button" id="capo-up" aria-label="Move capo up a fret">+</button>
+        </div>
+      </div>
+      </div>
+
+      <div id="page-fretboard" class="page">
+      <div class="field">
+        <label for="skin">Fretboard</label>
+        <select id="skin"></select>
+      </div>
+      <div id="skin-preview"></div>
+      </div>
+
+      <div id="page-tabs" class="page">
+      <div class="field">
+        <label for="tab-font-name">Font Name</label>
+        <select id="tab-font-name"></select>
+      </div>
+      <div class="field">
+        <label for="tab-font">Font Size</label>
+        <div class="stepper" role="group" aria-label="Font Size">
+          <button type="button" id="tab-font-down" aria-label="Smaller">−</button>
+          <input type="number" id="tab-font" min="8" max="24" step="1" value="14">
+          <button type="button" id="tab-font-up" aria-label="Larger">+</button>
+        </div>
+      </div>
+      <label class="field"><span>Show as Text</span> <input type="checkbox" id="show-text"></label>
+      <label class="field"><span>Show Score</span> <input type="checkbox" id="show-score"></label>
+      <label class="field"><span>Show Stems</span> <input type="checkbox" id="show-stems"></label>
+      <label class="field"><span>Show Beats</span> <input type="checkbox" id="show-beats"></label>
+      <label class="field"><span>Show Info</span> <input type="checkbox" id="show-info"></label>
+      <div class="radios" role="radiogroup" aria-label="Show on the strings">
+        <label><input type="radio" name="labels" value="frets"> Show Number</label>
+        <label><input type="radio" name="labels" value="notes"> Show Notes</label>
+        <label><input type="radio" name="labels" value="both"> Show Both</label>
+      </div>
+      </div>
+
+      <div id="page-io" class="page">
+      <div class="field">
+        <label for="input">Input</label>
+        <select id="input"></select>
+        <div id="input-level"></div>
+      </div>
+      <p id="input-problem" class="problem" role="status"></p>
+      <div class="field">
+        <label for="output">Output</label>
+        <select id="output"></select>
+        <div id="output-level"></div>
+      </div>
+      <p id="output-problem" class="problem" role="status"></p>
+      <button type="button" id="test-output">Play test sound</button>
+      </div>
+
+      <div class="actions">
+        <button type="submit" value="cancel">Cancel</button>
+        <button type="submit" value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="paper"></div>
+</body>
+</html>

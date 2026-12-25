@@ -1,0 +1,18 @@
+{
+  "name": "guitar",
+  "productName": "Guitar",
+  "version": "0.47.0",
+  "description": "Guitar tools for the desktop",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  },
+  "author": "John L. Whiteman"
+}

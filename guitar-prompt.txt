@@ -1,0 +1,667 @@
+12/22/2026
+
+I want to create a guitar application. Maybe go with an electron application. I don't want any fancy colors. For now black and white except for the notes on a fretboard etc which I will talk about later.
+
+The application will have a Menu:
+
+File
+    Settings
+    Exit
+
+
+Tools
+    Tuner
+        Microphone
+        Pitch Pipe
+
+Help
+    About
+
+
+First let's build a tuner. The tuner can be a pitch pipe or a microphone. Under settings I can choose my Input and Output. Input is the available input devices and output is the same too.
+
+-----------------------------------------------------------
+
+For Settings, I would like to see next to the input/output leds show levels if any
+Also don't put the tuners on the main page. For now put nothing here.
+
+Have  my name for About. 
+
+For the tuner it seems a bit too unstable. Dampen it slightly to show less variability. 
+
+
+I want to have a fretboard that i can see for the tuner.
+    The fretboard can be a simple black and white but it can also have realistic skins common to a guitar fretboard. The fretboard will be seen in various parts of this application. For not put the fretboard horizonta and the tuners. the pitch tuners can have a tone, pluck (realistic guitar string). the pluck repeats itself. the tone is like the pitch just going on. 
+    I can choose the type of instrument too. It can a bass, guitar, and bass.
+-----------------------------------------------------------
+
+Make the instrument sound more realistic. 
+
+Remove the five string bass and seven string utiar.
+ 
+For the fretboard, allow me to touch anywhere on the fretboard and it will make a tone there. 
+
+Also for the microphone tuner, show every position where the tone is heard based on frequency. 
+
+Also allow me to choose all of the popular tunings. Allow me to choose pitch too. So I can detune a interval or higher.
+
+Also let me reverse the strings. So e is on the bottom and vice versa.
+
+-----------------------------------------------------------
+
+Let me strum across the strings on the fretboard.
+
+Remove the pitch.  
+
+It should be slightly shorter between plucks.
+
+Just hit the space bar to start and stop too. 
+
+Use a VU meter for the microphone tuner.
+
+Simply the choices for tuning. Just the top 11 or something.
+
+Make the strings sound more realistic. I would like to have steel and nylon strings too.
+
+-----------------------------------------------------------
+
+Remove the Play (space bar)
+
+Improve the look of the square string names on the fret. 
+
+First let's rename pitch pipe as Sound
+
+Give me the following options for Sound
+    Here are the options:
+        String
+        Pitch Pipe
+        Piano
+        Tone
+
+Don't say pluck
+
+Add Capo. I can enter value or have -/+
+
+-----------------------------------------------------------
+
+The black and white fretboard looks terrible. Make if a bit more realistic, polish.
+
+Under tools I want to add Metronome. I can set BPM. The metronome will have three animation options:
+
+Digital
+Lucky Cat (Maneki-Neko)
+Traditional Metronome
+
+
+The Lucky Cat's arm moves up and down. Lucky Cat is default.
+Traditional will have the pendulum
+Settings include
+    Tempo (BPM)
+    Time Signature (Meter)
+    Beat Accents
+    Subdivisions
+
+I can mute or start or stop the metronome. 
+
+Add Tap option where it can hear me via microphone or click on a mouse of hitting the space bar. The tap options attempts to guess the BPM.
+
+It would be nice to have a short cut icon between the Sound and Microphone 
+
+-----------------------------------------------------------
+
+Give me volume control for the metronome.
+
+The beat for the  Metronome cat should sound like bamboo.
+
+For Metronome switch the order: Traditional, Digital, Lucky Cat
+
+Change order: Pluck, Tone, Pitch Pipe, and Piano.
+
+The pluck doesn't sound realistic enough. I don't need echo/reverb. 
+
+Give me a few more fretboard skins including a simple or plain one.
+
+
+-----------------------------------------------------------
+
+When I click on String/Tone/Pitch Pipe/Piano it toggles on/off too.
+
+Add Tuning Fork as an option too.
+
+Keep Strings as Steel and Nylon ONLY!
+
+Remove short cut text for Settings
+
+Remove Simple and Simple Dark
+
+Rename black and white to Simple
+
+When in settings allow me to click on the fretboard too. every time i click it changes to the next one in the list.
+
+Make the bamboo sound like classic Japanese bamboo. Don't use any audio that is copyright. 
+
+Make the traditonal metronome sound like a traidtional metronome, not bamboo
+
+Change Tuner Names
+    Tuner
+        Live
+        Manual
+
+BPM doesn't need an adjustable slider
+
+For the Metronome and Tuners there should be some kind of title on the page or title bar
+
+Add Gamelan as Metronome
+
+
+-----------------------------------------------------------
+
+Reverse strings should be Reverse Strings
+
+Add option to flip key board (left to right and right to left)
+
+For the tuner, i sugged a droptown box for the options
+    String
+    Pitch Pipe
+    Tuning Fork
+    Tone
+    Piano
+
+For Metronome add a Drum kit as a choice. 
+   
+The Gamelan doesn't sound realistic. Make it more realistic without using copyright sounds.
+
+The traditional metronome sound strange. Make it sound closer to the clicking sound.
+
+I want a new tool. It will be a Tabs Editor. I can create tabs. I can start with an empty segment and expand on it. The strings in the tab will represent the tuning and instrument.
+
+Create another menu item called Practice. Under it I want one called Ear Training. For now let me choose Live where it can hear me speak. The application can recognize the 12 notes when I say them.
+
+
+-----------------------------------------------------------
+
+Instead of Flip Fretboard use Right Handed and Left Handed (right hand is the default)
+
+For the Ear Training also put the Input:  and Led meter like you have in the live tuner. Same at the bottom and I can change it like so
+
+For Live Tuner, I don't need Strings either. Strings: Nylon, Steel. Why I don't need it there
+
+For manu al tuner no need for the drag across the strings to strum.
+
+For Sound add None at the top. By default it should be String.
+
+For Ear Training, have a start button. it will play a random note. it won't show the note. it pauses for you to say it in live more or when you press the note. optionally you can hear a reference note before the quiz begins. Score is kept.
+
+-----------------------------------------------------------
+
+For the ear training, have a voice response to the answer. If correct it will say correct. if not it say incorrect. if in helper mode is enabled it will say if correct or incorrect then play the note again. 
+
+-----------------------------------------------------------
+
+Ear training i have two modes instead. One is practice mode. A note is played. It waits for me to respond. If I get it wrong or wait to long (say three seconds) it plays it again. I try again. It says incorrect if wrong. It says incorrect each time. I get three chances to get it write. Either if I get it right or don't the practice mode with say the note and it will play it again. Then it will pause for a tiny bit before saying "Next Note". This will go one until I stop it. Try to keep it hands off with me closing my eyes trying to guess. Keep stats to see if I am improving. At the very start, and if reference note is enabled, the program will say "Here is reference note <insert note>". Then it will say it one more time and play the note again. Then it will say let's begin and start what I just said. It will keep track of my progress and provide statistics over the duration of the session to show if i am improving in accurancy and response times and other things you can think of. I want multiple voices include male and female. They can't be copyright voices.
+
+For now the other mode is test but let's wait on that for a bit.
+
+-----------------------------------------------------------
+
+December 23, 2026
+
+Let's combine the Live and Manual tuners. Everything should look the same except have an icon that enables the microphone/input. When enabled disable the fretboard except to show the detected notes playing.
+
+For the metronome. I like the current sound for the traditional but use it for a new one called clock. For the traditional one, use the sound hear hear. but don't use any copyrighted sounds. I think maybe the it should now be a dropdown list with the traditional being default.
+
+The drum kit should be where the kick drum is only on the beat. The ride cymbols are the subdivisions. The snare is the other.
+
+The Maple keyboard should be the default.
+
+-----------------------------------------------------------
+
+Click on the fret to hear it. When I click on the microphone show only the Input Device at the bottom. When not clicked on then show only the Output Device at the bottom. If either is not detected then show link at bottom to have user go to settings to configure the applicable device.
+
+Make the traditional tuner sound like this: https://www.youtube.com/watch?v=v900d5tVw6E  Don't use copyright sounds.
+
+Put the metronome sounds in alphabetical order except Traditional. It should be at the top and is default. Add one more metronome sound. The sound of someone tapping their foot. A slap on the knee is the beat. Make sound realistic.
+
+-----------------------------------------------------------
+
+For the tab editor allow me to do the following:
+
+Select a position on a tab string and start clicking through each postion 0 - 22. I can also enter the number value. 
+Delete a note with delete or backspace
+Highlight and clear a group of notes (or whatever is highlighted). If just space exists (no notes or anything) it will delete the section highlighted. So if a person want to clear the notes and then delete the highlighted space it will require two deletes.
+The tab strings will represent the current instrument and tuning.
+
+I can play tab based on the instrument type and string type. I can loop. I can loop just sections highlighted too. I can slow and increase the loop speed based on BPM. I can even start slow and speed up optionally until I reach a stated max. I can reverse the loop too. Playing the notes in the tab backwards. 
+
+I can insert all of common tab symbols along with barlines including ties/slurs and paratheses. 
+
+I can show stems on/off. These are the lines to come from the bottom to top.
+
+-----------------------------------------------------------
+
+In the tabs editor
+    The strings nylon/steel should be moved under settings. The same applies for the tuner/metronome if they are still there
+Don't use a black box but with white with black border for the tab editor notes editing
+Note if I just deleted a note and i hit delete again then that whole verticle space will delete too only if there isn't any thing elses on the verticle space.
+
+Refine the player/looper. It's going to be elsewhere in the application. Make it look like a transport player. 
+
+The speed up should be on a line below the looper and shown. disabled and enabled.
+
+Remove columns in a beat. I don't know what it does.
+
+Stems should go to Settings too under tabs. Steps on/off
+
+Under Settings create a new section
+    Instrument
+        Instrument type (guitar, bass, ukukule)
+        Right Handed and Left Handed
+        Reverse Strings
+        Nylon, Steel  (only applicable for a guitar)
+    Then move from the tuner/metronome/tabs editor
+
+Again when highlight a tab:
+    space and or/backspace clears contents but leaves the area intact
+    delete deletes the contents and area
+
+The new open and save look awkward. Maybe have them as a sub menu 
+
+-----------------------------------------------------------
+
+For the tuner:
+
+    For output show leds too for the given output
+    Play a note on your guitar
+    Play a note on the fretboard below
+
+    when i add a capo setting keep the sound going but corrected if the sound is playing
+
+    also allow me to auto cycle through the strings. give each string about 5 seconds. i can press Pause on String to keep on the same string or stop to stop everything. It can loop and start over. I can set the 5 seconds to other values too but that's the default.
+
+-----------------------------------------------------------
+
+For tab editor when a new note is entered at the end automatically create a new vertical line after it. Also i can use a tab to create a new vertical line. Also provide icons where i can insert at each end a new vertical line or in the middle. i can highlight too. If multiple spaces then insert that many spaces. Also give me a redo and undo for the tab editor. Also the tab should have a small e to represent the first e string (or whatever the tuning maybe). Allow me to highlight and cut and paste for tabs too
+
+Instead of Speed Up just say Increment for looper. And simplify text say from to. The from should have a field (initially match what the current BPM as a default. Then by (can be BPMs or %) to.
+
+-----------------------------------------------------------
+
+Regarding tabs:
+    The insert key can be used to insert a vertical space as well. Remove the Add segment button. 
+
+Add more popular tunings
+
+I don't want a "new segment" when I keep add vertical spaces. However. There should be a limit in length. Allow me to insert a continuing tab below the current one. Allow me to insert the line. 
+
+Also i want to keep the tab simple. Don't put the letters at the left end. Here is a screenshot. Ignore the music score at top. We'll figure that out later.
+
+-----------------------------------------------------------
+
+For auto cycle default is three plucks (if pluck instrument) or 3 seconds if continous as default
+
+For tab editor
+    Insert Tab Below (not new line)
+    When adding new vertical spaces continue to a new one on the line below instead of saying too full. ideally the tab is shown based on window size without horizontal scroll bars.
+    Allow me to scale the note bigger or smaller.
+    Allow me to change interval numbers to notes or both
+    Allow me to include capo and adjust note accordingly
+    Put a quick link to setting to change guitar and tab settings
+    Put the End notation automatically at the end. 
+    Write TAB at the left end side like the picture. 
+    Allow me to include Signature as well like the picture.
+    Allow me to put BPM too like image.
+    Also allow me to view the tab as musical notation score too like image, execpt put the score under the corresponding tab. I can enable on/off.
+
+-----------------------------------------------------------
+
+For tabs
+    Move Settings link somewhere else maybe under the Tabs Editor title
+
+For settings
+    Make a tab for each setting
+        Fret, Instrument, IO   like that
+    Move the capo to the instrument in settings
+    For scaling, I'm thinking of font size too for the numbers/letters. I don't particulary like to font used now. Perhaps Roboto.
+
+-----------------------------------------------------------
+
+Instead of Pause on String just say Stay
+
+remove the Tabs setting and put capo back in Tabs Editor. Also the Notes/Numbers/Both, BPM and Score go there too
+
+Keep the Font size  and only adjust the tab letters/and or numbers. Don't the the signature and T A B text though. keep same. Rname Size % to Zoom.
+
+For tabs allow me to edit the score too like the tabs only when it is show. when i edit the score the tab will update. also when the score is showing then, as seen in the picture i uploaded previously, there should be the bar on left side of the tab and score showing they are together.
+
+For Tunings organize as follows 
+
+Standard and Drop
+    Standard
+    Half Step Down
+    Full Step Down
+    B Standard
+    C Standard
+    Drop D
+    Drop C#
+    Drop C
+    Drop B
+    Double Drop B
+    DADGAD
+
+Open Tunings
+    Open G
+    Open D
+    Open E
+    Open A
+    Open C
+    Open D Minor
+    Open G Minor
+    Open E Minor
+
+Alternate
+    New Standard
+    Nashville
+    All Fifths
+    All Fourths
+
+Put in alphabetical under each heading for tunings
+
+-----------------------------------------------------------
+
+When cut and pasting to a new spot and there is enough room to fit the content no need to insert addition spaces. only one extra one if at the end. 
+
+Also, the looper should not stop at the last note. it should stop where the end is if playing the entire tab 
+
+-----------------------------------------------------------
+
+I want the gold and red lucky cat. like this picture
+
+STIHL MS 212 C-BE
+
+-----------------------------------------------------------
+
+Stems should come from the bottom of the tab, not the top
+
+I want to make a major refactoring for tabs. I want to have more real estate dedicated to the tab. Many of the items should go under a menu at the top. Let's try to optimze and reduce the amount of real estate as is now. 
+
+I also want to do the following:
+    Save a tab in the application
+    Save As
+    Open the tab
+    Edit it
+    Give the tab a name. I can save multiple tabs in the application. 
+
+-----------------------------------------------------------
+
+Undo what you did.
+
+-----------------------------------------------------------
+
+For Tab Editor. I still want to reserve space for the tabs as much as possible. I want to be as economical as possible. 
+
+I want two rows at the top.
+
+the first row
+    I want the functionality to save a tab by name
+    I can also delete and edit the tab rename it as such
+    All of the editor symbols but now as a drop down
+    As the capo/signature/tuning should be there along with the zoom/font size show numbers etc. 
+
+the second row.
+    dedicated to the player as you have it. 
+
+The rest is the tab you have
+
+-----------------------------------------------------------
+
+Actually let's add a View after File in the Menu. The sub menu under view will be grouped accordingly. Stems should come from below
+
+View
+    Tabs
+        BPM
+        Capo   
+        Score
+        Staves
+        Show
+            Numbers
+            Notes
+            Both
+    
+Put the icons back for the tab editor stuff
+
+-----------------------------------------------------------
+
+Remove tabs from View menu
+
+Put the Tabs tab in the settings. Here's what it will have.
+    Font Name
+    Font Size
+    Show Score (this can be a checkbox)
+    Show Stems (this can be a checkbox)
+    Show Number
+    Show Note
+    
+Move zoom to under view. It should have - + and percentage
+
+Remove the open/save/stuff for now regarding tabs
+
+-----------------------------------------------------------
+
+Put settings bloew the icon bar centered. you can say settings. it's a link and it will go to the settings tab
+
+When I'am not focused on the tabs then don't show the square box.
+
+Let's center the controls
+
+Refactor Zoom under View
+    Zoom In +
+    Zoom Out -
+    Zoom (percentage)
+
+-----------------------------------------------------------
+
+Get rid of zoom percentage but have zoom fit
+
+Settings should be renamed Tab Settings
+
+On the title bar when Tab Editor is up have Guitar Tab Editor
+
+Make sure for the fonts they should be mono space or indicate as such
+
+Stems should reach the bottom of the notes
+
+Have radio buttons in a group
+    Show Number
+    Show Notes
+    Show Both
+
+Also show tuning and capo and signutre above the tab alongside the bpms. also have in the tabs setting the ability to show this information or not. a checkbox
+
+Let's rip out the looper and put it its own window that pops up. Add to the first row that brings up that looper. 
+ 
+
+-----------------------------------------------------------
+
+Change Increment to Incrementer
+
+Allow me to show and hide the editor icons and row above it.
+
+Rename Looper to Player
+
+I want to be able save tabs by name within the application. Basically, this application is lesson book. I can save the book with everything in it. For now, I want the ability to save a tab by name within the book. I can save multiple tabs with the book. I should an icon to start a new tab and an icon to save the current tab by name. The tabs can be saved by name and open an existing tab with the list of the ones I saved. Let's try putting these as icons abvoe the Tuning Row on its own.
+-----------------------------------------------------------
+
+Okay you can move the new icons on top to the left of the Tuning. Trying to group these all and polish. 
+
+I can create a new tab, i can delete current tab and i can rename the tab once saved. When I save the tab there should a place to show the tab name. I can go in that place and rename it too. Try to keep everything at two rows. The player is kind of lame but make it all look nicer.
+
+-----------------------------------------------------------
+Put the player back to something else. not black. Nothing should look like that. For the hide it shoud be a hide and show icon. not black. i think the modern look is something arrow to the side and arrow down to hid and show. 
+
+The prompt to delete make it look more polished. Say Delete Tab <Name>? That's it. Don't say this cannot be undone.
+
+When creating a new tab, prompt to save current tab is something was changed.
+
+Have the open tab the first icon but show it as a drop list of existing tabs. If none exist then keep if disabled. The second icon will be the new tab. Once the tab has been saved disable the save until something changes. Remove the title text. put the name of the tab above the tab itself center. 
+
+Player and tab settings should be icons too. 
+ 
+-----------------------------------------------------------
+
+Allow me to enter the capo number. 
+
+Allow me to choose up to 24 frets for guitar and bass (20-24) with 22 as default
+
+For a ukulele let me choose between 12 to 22 with 15 as default
+
+The show/hide should hide everything (the two rows above the editor)
+
+When I enter the Untitle make the help text go away 
+
+Move the settings icon all the way to the left of the open lab icon with spacer between
+
+-----------------------------------------------------------
+
+Give me a trim tab option too. Left trim and Right trim to remove empty space on either side. 
+
+When I try to delete an unamed tab that has changes then prompt to save or not. when yes then let me give it name otherwise delete it.
+
+When inserting a bar and there is something in the vertical path prompt me insert before or after
+
+When opening a tab don't let me choose the current tab. 
+
+When creating a new tab, focus the cursor in the untitled box
+
+Make the hide/show icon more obvious and polished
+
+Move the Player icon next to the show/hide. It doesn't get hidden. Make it a bit more obvious it is a player.
+
+For the player allow me to configure and use the metronome as well.
+
+-----------------------------------------------------------
+
+Under File allow me to save everything. This is including tabs and everything else as a completed json file. So have these things
+
+File
+    Open
+    Close
+    Save
+    Save As
+    ---------
+    Settings
+
+I want to add another feature for the Tabs Editor. I want to be able to import ultimate-guitar pdf tab files if that is possible. it will look at the pdf file and attempt to extra the tab text into a format I use here. 
+
+I also want to be able to export my tab in the tabs editor as follows:
+    PDF
+    Doc
+    Text (Ultimate Guitar Format)
+
+I also want to be able to print my tab. 
+
+Try to put the import/export/print tab on the first row if possible. Find ways to maximize space.
+
+-----------------------------------------------------------
+
+Put the applicable metronome animation in the player popup
+
+Trim on both sides should have one space vertical space open. Also have a trim that does both sides. add that icon. 
+
+
+-----------------------------------------------------------
+12/124/2026
+
+Undo the import/export features you just created. 
+
+Ultimate Guitar has a tab format similar to ours. Here is the link describing that format. I want to have a new feature that can show tabs like ultimate guitar or back to what I have. Here is a link:
+
+https://www.ultimate-guitar.com/lessons/for_beginners/guide_to_tab_notation.html
+
+It's another option to show that with or without score, tabs, and now ultimate guitar. I can set it in tabs setting as well. I would not call it ultimate guitar since I think was created before hand. Let's call Text format instead. 
+
+Also I would like to be able to cut and paste a tab in the format into my tabs editor. Let's try to create a converter where I pasted the old text format into my editor then press convert. The program will detect the text format and ask me if I want to convert it. Note the old format can still be seen but cleaned up once the conversation takes place.
+
+I would like to do the same when loading a file with the old text format. Let it convert it if detected. I can get prompted too. 
+
+With that said, I can save in both formats.
+
+-----------------------------------------------------------
+
+On a new tab allow me to paste when in editor even if not in a tab.
+
+In the tab editor try to guess the key if enough notes are present. also allow me to enter the key. the guesser is another icon and enabled only when enough notes are present in the tab. also do the same thing for guess the time signature of a tab if enough notes are present. 
+
+-----------------------------------------------------------
+
+Things are getting crowded on the top row. Move player and hide down on the same level as the title of the song. also move the settings icon to left of the player icon. If the title is too long just wrap it. don't overwrite or block the settings/player/hide icon. settings also remains visible even when hidden.
+
+Try to make the top row a bit more polished. seems to wordy. can we reduce a bit and have the polished look still where people understand what the controls do?
+
+-----------------------------------------------------------
+
+Provide print preview support for printing.
+Put the text view into the settings. It can be Show as Text check box. When selected the tab is the ----- format.
+When showing text format the score should also be underneath the tab like it's done with the normal tabs view. right now it shows everything at the end. 
+Provide a help section to explain how to read tabs and what the symbols mean.
+Provide a spot above the tab where I can put the name of a chord. I can use my mouse to show slots where I can put the letter. Each vertical position will have a slot. It is invisible until the mouse is over it. Then I can pick one and put the name of the chord there.
+
+-----------------------------------------------------------
+
+When guessing the key and time don't move the tab editor position
+
+Change Tabs Editor to Tab Editor. Under Tools it should look like this:
+
+Tab Editor
+-------
+Tuner
+Metronome
+
+A checkmark should be next to the sub menu item if current viewing that tool.
+
+When clicking on the player and at the bottom where the metronome section appears, include a small version of the applicable animation there, like the cat or traditional metronome. 
+
+The default file name for the entire application, it should be my-guitar-book.json. I don't want any upper case of spaces.
+
+-----------------------------------------------------------
+
+When changing tuning/capo/key/time also don't move the tab editor position
+
+Add a optional delay before starting a song or section in the tab as an option. It can be seconds or seconds with the metronome if enabled. 
+
+now i want to show beats per bar. See image what it means by bar. So if i have 3/4 is should see 3 beats per bar. The beats are at the top as you can see in the image. Let me specifcy how many bars, beats per bar, and or time signature. the time signature will automatically create the beat lines above but i can enable or disable this option. I can have a little helper to insert how many bars if i want.
+
+-----------------------------------------------------------
+
+I want zoom in the tool bar where I can set the number or press - or +. Remove the zoom fit from the view menu
+
+The print menu should have Cancel, not Close
+
+For beats I don't need a number above. Also if 
+
+Give me right mouse click where I can insert one or more bars. can be in the menu too. by default let me put a bar in after the time signature (as an option) if two or more bars. so if i enter 2 bars and have beats enabled i can add a bar after the fourth beat (assuming 4/4) and before the first on the second bar or whatever the timing signature is. i think the beat line can be a little longer closer to the tab. 
+
+Also above the tab besides the chord name, I want to be to insert the follow:
+
+pima for finger picking
+
+and/or
+
+pick up and down stroke directions
+
+these are optional but can do so over each of the notes above the tab
+
+-----------------------------------------------------------
+
+I don't want the Insert bar/bars in the main menu. Delete that. Take that out. I am talking about the Tab Editor. Redo the right click and in menu.
+
+Insert Bars. Asks you how many bars. Ask you time signature if not know. Ask you to show beat lines or not. Ask you show vertical line between bars. if will ask you to do that or not as well. by default they are enabled. 
+
+-----------------------------------------------------------
+
+The beat lines are not really aligned between bars. The spacing offset. Annoying. Also when when time signatures changes then update the beat lines to that time time signature.
+
+The sub menues are too far to the right. Keep the flush to left instead. 
+
+-----------------------------------------------------------
+
+
