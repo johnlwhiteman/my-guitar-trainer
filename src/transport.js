@@ -5,7 +5,7 @@
 import { makeStepper } from './stepper.js';
 import { Clicker, MAX_BPM, MIN_BPM } from './metronome.js';
 import { MetronomePanel } from './metronome-panel.js';
-import { TabPlayer } from './tab-player.js';
+import { TabPlayer, beatsBefore, stepAt } from './tab-player.js';
 
 const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 const PLAY = icon('M6 4 L20 12 L6 20 Z');
@@ -14,6 +14,9 @@ const PAUSE = icon('M6 4 H10 V20 H6 Z M14 4 H18 V20 H14 Z');
 const STOP = icon('M5 5 H19 V19 H5 Z');
 const LOOP = `<svg viewBox="0 0 24 24" class="drawn" aria-hidden="true">
   <path d="M4 12 V10 A4 4 0 0 1 8 6 H19 M15.5 2.5 L19 6 L15.5 9.5 M20 12 V14 A4 4 0 0 1 16 18 H5 M8.5 14.5 L5 18 L8.5 21.5"/></svg>`;
+
+const GEAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><circle cx="12" cy="12" r="6.6"/>
+  <path class="teeth" d="M12 5.4V3M12 21V18.6M5.4 12H3M21 12H18.6M7.3 7.3L5.6 5.6M18.4 18.4L16.7 16.7M7.3 16.7L5.6 18.4M18.4 5.6L16.7 7.3"/></svg>`;
 
 const stepper = (id, label, min, max) => `
   <div class="stepper" role="group" aria-labelledby="${id}-label">
@@ -34,6 +37,8 @@ export class Transport {
   #backwards = false;
   #loop = false;
   #rising = false;
+  #wait = { count: 0, unit: 'beats' }; // Before it starts
+  #showWait;
   #rise = { from: 100, by: 5, percent: false, to: 160 };
   #fromChosen = false; // Until it is, it follows the speed
   #at = { index: 0, column: null, bpm: 0 }; // The step heard last, and the speed it was at
@@ -45,12 +50,14 @@ export class Transport {
   /**
    * id goes before the ids of its parts, so that a page can have several. source
    * has steps(backwards), as from tab-steps.js; start(backwards), how far into a bar
-   * they begin; sound(); metronome, to load() and save(settings) of it; and
-   * to be told of things, onStep(column), with null once stopped;
+   * they begin; sound(); metronome, to load() and save(settings) of it; wait, the same for
+   * the pause before starting, { count, unit }; and
+   * to be told of things, onStep(column, { index, steps, bpm }), with null once stopped;
    * onBpm(bpm), when it is changed here; onRange(), when range
-   * is; and onProblem(message).
+   * is; and onProblem(message). row puts it all in one row, with its settings in a box that drops down, beside has
+   * buttons to go after the speed there. stage is something to go at the end, and then the settings are under a gear by the buttons.
    */
-  constructor(container, id, player, source) {
+  constructor(container, id, player, source, { row = false, beside = [], stage = null } = {}) {
     this.#source = source;
     const clicker = new Clicker(player.context, player.output);
     this.#player = new TabPlayer(player, clicker, {
@@ -58,13 +65,14 @@ export class Transport {
         this.#at = { ...this.#at, index, column };
         this.#steps = steps;
         this.#showPosition();
-        source.onStep(column);
+        source.onStep(column, { index, steps, bpm: this.#at.bpm || this.bpm });
       },
       onPass: (bpm) => {
         this.#at.bpm = bpm;
         this.#showPosition();
       },
       onBeat: (beat) => this.#metronome.showBeat(beat),
+      onWait: (left) => { this.#parts.time.textContent = `Starting in ${left}`; },
       onEnd: () => this.#stopped(),
     });
 
@@ -80,6 +88,10 @@ export class Transport {
         <button type="button" data-part="play"></button>
         <button type="button" data-part="loop" title="Loop" aria-label="Loop" aria-pressed="false">${LOOP}</button>
         ${stepper(`${id}-bpm`, 'BPM', MIN_BPM, MAX_BPM)}
+      </div>
+      <div class="rise wait">
+        ${stepper(`${id}-wait`, 'Pause before Starting', 0, 60)}
+        <select data-part="waitUnit" aria-label="Unit"><option value="beats">Beats</option><option value="seconds">Seconds</option></select>
       </div>
       <div class="rise">
         <button type="button" data-part="rise" aria-pressed="false">Incrementer</button>
@@ -103,12 +115,15 @@ export class Transport {
       this.bpm = bpm;
       source.onBpm(bpm);
     });
+    this.#showWait = makeStepper(`${id}-wait`, (count) => this.#setWait({ count }));
+    this.#parts.waitUnit.addEventListener('change', () => this.#setWait({ unit: this.#parts.waitUnit.value }));
     this.#showRise = Object.fromEntries(['from', 'by', 'to'].map((part) => [part, makeStepper(`${id}-rise-${part}`, (value) => {
       if (part === 'from') this.#fromChosen = true;
       this.#setRise(part, value);
     })]));
     for (const part of ['from', 'by', 'to']) this.#setRise(part, this.#rise[part]);
     this.#parts.unit.addEventListener('change', () => { this.#rise.percent = this.#parts.unit.value === 'percent'; });
+    if (row) this.#putInRow(container, id, beside, stage);
     this.#show();
   }
 
@@ -116,9 +131,27 @@ export class Transport {
     return this.#state === 'playing';
   }
 
+  /** Turns looping on or off, as its button does. */
+  set looping(on) {
+    this.#setLoop(on);
+  }
+
+  /** Changes the speed by some beats a minute, as far as it goes. */
+  faster(by) {
+    this.bpm = Math.max(MIN_BPM, Math.min(MAX_BPM, this.#bpm + by));
+  }
+
+  get looping() {
+    return this.#loop;
+  }
+
   /** The speeds it goes through, as { from, to }, if it goes up, or null. */
   get range() {
     return this.#rising && this.#rise.to > this.#rise.from ? { from: this.#rise.from, to: this.#rise.to } : null;
+  }
+
+  get bpm() {
+    return this.#bpm;
   }
 
   /** The speed chosen. Can change while playing. */
@@ -142,6 +175,19 @@ export class Transport {
     this.#press(this.#backwards);
   }
 
+  /** To be called when the steps have changed. It goes on from the same moment, whether it is playing or paused. */
+  refresh() {
+    if (this.playing) this.#player.refresh();
+    else if (this.#state === 'paused' && this.#at.column !== null) {
+      const steps = this.#source.steps(this.#backwards);
+      const index = stepAt(steps, beatsBefore(this.#steps, this.#at.index));
+      this.#steps = steps;
+      this.#at = { ...this.#at, index, column: steps[index].column };
+      this.#showPosition();
+      this.#source.onStep(this.#at.column, { index, steps, bpm: this.bpm });
+    }
+  }
+
   stop() {
     this.#player.stop();
     this.#stopped();
@@ -160,7 +206,7 @@ export class Transport {
       return;
     }
     let from = null;
-    if (this.#state !== 'stopped') {
+    if (this.#state !== 'stopped' && this.#at.column !== null) { // It may have been paused before it began
       const { index, column, bpm } = this.#at;
       // The same place, even if the way there has changed
       const same = steps[index]?.column === column ? index : steps.findIndex((step) => step.column === column);
@@ -177,7 +223,7 @@ export class Transport {
       bpm: this.#bpm,
       loop: this.#loop,
       rise: this.#rising ? this.#rise : null,
-    }), from).catch((error) => {
+    }), from, this.#wait.count ? { count: this.#wait.count, seconds: this.#wait.unit === 'beats' ? 60 / (from?.bpm || (this.#rising ? this.#rise.from : this.#bpm)) : 1 } : null).catch((error) => {
       this.stop();
       this.#source.onProblem(`The recording could not be played: ${error.message}`);
     });
@@ -197,6 +243,12 @@ export class Transport {
     this.#steps = [];
     this.#show();
     this.#source.onStep(null);
+  }
+
+  #setWait(changes) {
+    this.#wait = { ...this.#wait, ...changes };
+    this.#source.wait.save(this.#wait);
+    this.#show();
   }
 
   #setLoop(on) {
@@ -221,6 +273,24 @@ export class Transport {
 
   // ---------- Display ----------
 
+  #putInRow(container, id, beside, stage) {
+    container.classList.add('in-row');
+    const options = Object.assign(document.createElement('div'), { id: `${id}-options`, className: 'drop player-options', popover: 'auto' });
+    options.append(...container.querySelectorAll(':scope > .rise'));
+    const more = Object.assign(document.createElement('button'), { type: 'button', className: stage ? 'gear' : 'round drops', textContent: 'Options' });
+    if (stage) {
+      more.innerHTML = GEAR;
+      more.title = 'Player Options';
+      more.setAttribute('aria-label', more.title);
+    }
+    more.setAttribute('popovertarget', options.id);
+    const end = Object.assign(document.createElement('div'), { className: 'row-end' });
+    end.append(stage ?? more);
+    container.querySelector('.track').remove();
+    container.querySelector('.keys').append(...beside, ...(stage ? [more] : []));
+    container.append(end, options);
+  }
+
   #show() {
     const { play, backwards, loop, rise, riseSettings } = this.#parts;
     const key = (button, pressed, way, still) => {
@@ -233,7 +303,11 @@ export class Transport {
     key(backwards, this.playing && this.#backwards, 'Play Backwards', PLAY_BACKWARDS);
     loop.setAttribute('aria-pressed', String(this.#loop));
     rise.setAttribute('aria-pressed', String(this.#rising));
+    rise.closest('.transport').classList.toggle('rising', this.#rising); // It then goes at other speeds than the one chosen
     riseSettings.disabled = !this.#rising;
+    this.#wait = this.#source.wait.load(); // There may be another player, with the same
+    this.#showWait(this.#wait.count);
+    this.#parts.waitUnit.value = this.#wait.unit;
     this.#metronome.running = this.playing;
     this.#showPosition();
   }
@@ -246,6 +320,6 @@ export class Transport {
     this.#parts.time.textContent = `${clock((done * 60) / bpm)} / ${clock(Math.ceil((total * 60) / bpm))}`;
     this.#parts.speed.textContent = `${bpm} BPM`;
     this.#metronome.bpm = bpm;
-    this.#parts.progress.style.width = `${total ? (beatsIn(this.#steps.slice(0, this.#at.index + 1)) / total) * 100 : 0}%`;
+    if (this.#parts.progress.isConnected) this.#parts.progress.style.width = `${total ? (beatsIn(this.#steps.slice(0, this.#at.index + 1)) / total) * 100 : 0}%`;
   }
 }

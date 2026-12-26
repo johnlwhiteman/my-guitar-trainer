@@ -1,55 +1,67 @@
-// The ear training screen. Practice plays notes without showing them, to be named
-// aloud or by pressing them, and speaks everything needed to follow it with eyes
-// closed. When it is not running, the screen shows the note it hears.
+// The ear training screen. It plays something, and asks what it was. The answer can be said, or
+// given with a button, a key or, on some tracks, by typing it. See ear-tracks.js for what is asked.
 
 import { inputProblem } from './devices.js';
+import { TRACKS } from './ear-tracks.js';
+import { after } from './higher-lower.js';
 import { LevelMeter } from './level-meter.js';
-import { bothNames } from './note-words.js';
-import { showStats } from './practice-stats-view.js';
 import { findSound } from './sounds.js';
-import { NoteListener } from './speech.js';
+import { WordListener } from './speech.js';
+import { picture } from './toolbar.js';
 import { Speaker, findVoice } from './voice.js';
 import { VOICES } from './voices/index.js';
 
 const $ = (id) => document.getElementById(id);
 
-const MIDDLE_C = 60; // Notes are played in the octave above it
-const NOTE_MS = 1500; // How long a note sounds, and is not listened over
-const WAIT_MS = 3000; // For an answer, once the note is over
-const BEHIND_MS = 800; // How far behind the recogniser may be, so that an answer just begun is noticed
-const SPEAKING_MS = 2000; // To finish an answer already begun
-const GAP_MS = 250; // Between one thing heard and the next
-const PAUSE_MS = 900; // Before going on to the next note
-const TRIES = 3;
+const NOTE_MS = 1100; // How long a note sounds
+const GAP_MS = 200; // Between one thing heard and the next
+const PAUSE_MS = 700; // Before going on to other notes
+const CHORD_MS = 2200; // How long a chord does
 
 const STOPPED = Symbol('stopped');
 
 export class EarTrainingView {
   #player;
+  #store;
   #speaker;
   #sound = findSound('piano');
-  #listener = new NoteListener();
+  #track = TRACKS['ear-notes'];
+  #buttons = new Map(); // By answer
+  #listener = new WordListener();
   #meter = new LevelMeter($('ear-level'));
-  #buttons;
-  #run = 0; // Goes up on every start and stop, so that a practice can tell it is over
+  #run = 0; // Goes up on every start and stop, so that a round can tell it is over
   #running = false;
   #timers = [];
-  #respond = null; // Takes the answer, while one is awaited
+  #hearing = 0; // Goes up when what is playing has been answered, so that it can tell
+  #respond = null; // Takes the answer, or null to hear it again, while one is awaited
+  #score = { level: 1, right: 0, wrong: 0 };
+  #count = { right: 0, all: 0 };
 
-  constructor(player) {
+  /** store has level() and setLevel(level), to keep it, and openTrack(id), to go to another. */
+  constructor(player, store) {
     this.#player = player;
+    this.#store = store;
     this.#speaker = new Speaker(player);
-    const notes = Array.from({ length: 12 }, (_, note) => note);
-    $('ear-reference').append(new Option('None', ''), ...notes.map((note) => new Option(bothNames(note), note)));
+    $('ear-track').append(...Object.entries(TRACKS).map(([id, { title }]) => new Option(title, id)));
+    $('ear-track').addEventListener('change', () => store.openTrack($('ear-track').value));
     $('ear-voice').append(...VOICES.map(({ id, name }) => new Option(name, id)));
     $('ear-voice').addEventListener('change', () => this.#speaker.prepare(this.#voice).catch(() => {}));
-    this.#buttons = notes.map((note) => {
-      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: bothNames(note) });
-      button.addEventListener('click', () => this.#respond?.(note, performance.now()));
-      return button;
-    });
-    $('ear-notes').append(...this.#buttons);
+    $('ear-again').addEventListener('click', () => this.#respond?.(null));
     $('ear-start').addEventListener('click', () => (this.#running ? this.#stop() : this.#practise()));
+    $('ear-typed').addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' || !this.#respond || !$('ear-typed').value.trim()) return;
+      const answer = this.#track.typed($('ear-typed').value);
+      if (answer === null) this.#say(`There is no ${$('ear-typed').value.trim()} here. What type of chord is it?`);
+      else this.#respond(answer);
+      $('ear-typed').value = '';
+    });
+    window.addEventListener('keydown', (event) => {
+      if (!this.#respond || event.repeat || event.ctrlKey || event.target.matches('select, input') || document.querySelector('dialog[open]')) return;
+      const answer = this.#track.keys[event.key];
+      if (!answer) return;
+      event.preventDefault();
+      this.#respond(answer);
+    });
     this.#stop();
   }
 
@@ -57,9 +69,24 @@ export class EarTrainingView {
     return findVoice($('ear-voice').value);
   }
 
-  /** saved is the input device to use. */
-  open(saved) {
+  /** Opens a track, by its id. saved is the input device to use. */
+  open(id, saved) {
+    this.#track = TRACKS[id];
+    const { answers, typed } = this.#track;
+    $('ear-track').value = id;
+    $('ear-typed').hidden = !typed;
+    $('ear-typed').value = '';
+    this.#buttons = new Map(answers.map(({ id: answer, name, title: key, picture: path }) => {
+      const button = Object.assign(document.createElement('button'), { type: 'button', title: key ?? '' });
+      button.append(...(path ? [picture(path)] : []), name);
+      button.addEventListener('click', () => this.#respond?.(answer));
+      return [answer, button];
+    }));
+    $('ear-answers').classList.toggle('words', Boolean(typed));
+    $('ear-answers').replaceChildren(...this.#buttons.values());
+    this.#count = { right: 0, all: 0 };
     this.#stop();
+    this.#setScore({ level: this.#store.level(), right: 0, wrong: 0 });
     // If either fails, it is reported when it is needed
     this.#player.prepare(this.#sound).catch(() => {});
     this.#speaker.prepare(this.#voice).catch(() => {});
@@ -72,27 +99,21 @@ export class EarTrainingView {
     this.#meter.stop();
   }
 
-  /** Starts listening, or changes to another input device. A practice carries on. */
+  /** Starts listening, or changes to another input device. Practice carries on. */
   async listen(saved) {
     this.#meter.stop();
     $('ear-device').textContent = 'Getting ready…';
-    $('ear-start').disabled = !this.#running;
     try {
-      const device = await this.#listener.start(saved, (note, at) => this.#heard(note, at));
+      const device = await this.#listener.start(saved, this.#track.words, (answer) => this.#respond?.(answer));
       if (!device) return; // Another start or a stop has taken over
+      this.#listener.paused = !this.#respond;
       $('ear-device').textContent = device.label;
       this.#meter.start(this.#listener.input);
     } catch (error) {
       $('ear-device').textContent = error instanceof DOMException
         ? inputProblem(error)
-        : 'The speech recogniser could not be started.';
+        : 'The speech recognizer could not be started.';
     }
-    $('ear-start').disabled = false; // Notes can be pressed even if they cannot be heard
-  }
-
-  #heard(note, at) {
-    if (this.#running) this.#respond?.(note, at);
-    else this.#show(note);
   }
 
   // ---------- Practice ----------
@@ -100,24 +121,20 @@ export class EarTrainingView {
   async #practise() {
     const run = ++this.#run;
     this.#running = true;
-    this.#listener.paused = true; // Except while an answer is awaited
+    this.#count = { right: 0, all: 0 };
     $('ear-start').textContent = 'Stop';
-    $('ear-stats').replaceChildren();
+    this.#showScore();
     try {
-      await this.#introduce();
-      const rounds = [];
-      for (let note = null; ;) {
-        note = anotherNote(note);
-        rounds.push(await this.#round(note));
-        showStats($('ear-stats'), rounds);
+      this.#say('Let’s begin');
+      await this.#speak('begin');
+      for (;;) {
         await this.#pause(PAUSE_MS);
-        await this.#say('next');
-        await this.#pause(GAP_MS);
+        await this.#round();
       }
     } catch (error) {
       if (run !== this.#run) return; // Stopped, and perhaps started again
       this.#stop();
-      if (error !== STOPPED) $('ear-message').textContent = `Practice could not go on: ${error.message}`;
+      if (error !== STOPPED) this.#say(`Practice could not go on: ${error.message}`);
     }
   }
 
@@ -125,99 +142,82 @@ export class EarTrainingView {
     this.#run++;
     this.#running = false;
     this.#respond = null;
-    this.#clearTimers();
+    this.#timers.forEach(clearTimeout);
+    this.#timers = [];
     this.#player.stop();
     this.#speaker.stop();
-    this.#listener.paused = false;
-    $('ear-start').textContent = 'Start';
-    this.#enableNotes(false);
-    this.#show(null, 'Say a note, or press Start');
-  }
-
-  async #introduce() {
-    const reference = $('ear-reference').value;
-    if (reference !== '') {
-      const note = Number(reference);
-      this.#show(note, 'Reference note');
-      for (let time = 0; time < 2; time++) {
-        await this.#say(`reference ${note}`);
-        await this.#pause(GAP_MS);
-        await this.#play(note);
-        await this.#pause(GAP_MS);
-      }
-    }
-    this.#show(null, "Let's begin");
-    await this.#say('begin');
-    await this.#pause(GAP_MS);
-  }
-
-  /** One note, from playing it to giving it away. */
-  async #round(note) {
-    const answers = [];
-    let right = false;
-    while (!right && answers.length < TRIES) {
-      this.#show(null, `Which note is it? Try ${answers.length + 1} of ${TRIES}`);
-      $('ear-heard').textContent = '?';
-      const answer = await this.#ask(note);
-      answers.push(answer);
-      right = answer?.note === note;
-      if (right) {
-        this.#show(note, 'Correct');
-        await this.#say('correct');
-      } else if (answer) {
-        this.#show(null, `Incorrect. You answered ${bothNames(answer.note)}`);
-        await this.#say('incorrect');
-      }
-      await this.#pause(GAP_MS);
-    }
-    this.#show(note, right ? 'Correct' : `It was ${bothNames(note)}`);
-    await this.#say(String(note));
-    await this.#pause(GAP_MS);
-    await this.#play(note);
-    return { note, answers };
-  }
-
-  /** Plays a note and waits for an answer: { note, seconds }, or null if there is none. */
-  async #ask(note) {
-    await this.#strike(note);
-    const began = performance.now();
-    this.#enableNotes(true);
-    const answer = await this.#step(new Promise((resolve) => {
-      this.#respond = (named, at) => resolve({ note: named, seconds: Math.max(0, at - began) / 1000 });
-      this.#later(NOTE_MS, () => {
-        this.#player.stop();
-        this.#listener.paused = false;
-      });
-      this.#later(NOTE_MS + WAIT_MS + BEHIND_MS, () => {
-        if (this.#listener.speaking) this.#later(SPEAKING_MS, () => resolve(null));
-        else resolve(null);
-      });
-    }));
-    this.#respond = null;
-    this.#clearTimers();
     this.#listener.paused = true;
+    $('ear-start').textContent = 'Start';
+    this.#enable(false);
+    this.#mark(null);
+    this.#say(this.#track.ask);
+  }
+
+  /** Something to hear, from playing it to the right answer. */
+  async #round() {
+    const question = this.#track.next(this.#score.level);
+    this.#mark(null);
+    let given = null;
+    while (given === null) given = await this.#ask(question);
+    const correct = given === question.answer;
+    const nameOf = (answer) => this.#track.answers.find(({ id }) => id === answer).name;
+    const was = question.about ?? nameOf(question.answer).toLowerCase();
+    this.#count = { right: this.#count.right + (correct ? 1 : 0), all: this.#count.all + 1 };
+    this.#mark(question.answer);
+    this.#say(correct ? `Correct. It was ${was}` : `Incorrect. You answered ${question.about ? nameOf(given) : nameOf(given).toLowerCase()}, and it was ${was}`);
+    if (this.#track.grows) this.#setScore(after(this.#score, correct));
+    this.#showScore();
+    await this.#speak(correct ? 'correct' : 'incorrect');
+    if (correct) return;
+    // Once more, now that the answer is known
+    await this.#pause(GAP_MS);
+    await this.#playAll(question);
+  }
+
+  /** Plays each sound of a question, calling heard(i) as each starts. */
+  async #playAll({ sounds }, heard = () => {}) {
+    const hearing = ++this.#hearing;
+    for (const [i, notes] of sounds.entries()) {
+      await this.#step(this.#player.prepare(this.#sound));
+      if (hearing !== this.#hearing) return;
+      notes.forEach((note, j) => { this.#player.playOnce(`ear${j}`, note, this.#sound).catch(() => {}); });
+      heard(i);
+      await this.#pause(notes.length > 1 ? CHORD_MS : NOTE_MS);
+      if (hearing !== this.#hearing) return;
+      this.#player.stop();
+      await this.#pause(GAP_MS);
+      if (hearing !== this.#hearing) return;
+    }
+  }
+
+  /** Plays a question, and waits for an answer, or null to hear it again. It can be given before the end. */
+  async #ask(question) {
+    this.#say('Listen…');
+    let answered;
+    const answer = new Promise((resolve) => { answered = resolve; });
+    const played = this.#playAll(question, (i) => {
+      if (i !== question.from) return;
+      this.#respond = answered;
+      this.#listener.paused = false;
+      this.#enable(true);
+      this.#say(this.#track.ask);
+      if (this.#track.typed) $('ear-typed').focus();
+    });
+    const given = await this.#step(Promise.race([answer, played.then(() => answer)]));
+    this.#hearing++;
     this.#player.stop();
-    this.#enableNotes(false);
-    return answer;
+    this.#respond = null;
+    this.#listener.paused = true;
+    this.#enable(false);
+    return given;
   }
 
-  /** Plays a note, and waits until it is over. */
-  async #play(note) {
-    await this.#strike(note);
-    await this.#pause(NOTE_MS);
-    this.#player.stop();
-  }
-
-  #strike(note) {
-    return this.#step(this.#player.playOnce('ear', MIDDLE_C + note, this.#sound));
-  }
-
-  #say(phrase) {
+  #speak(phrase) {
     return this.#step(this.#speaker.say(this.#voice, phrase));
   }
 
   #pause(delay) {
-    return this.#step(new Promise((resolve) => { this.#later(delay, resolve); }));
+    return this.#step(new Promise((resolve) => { this.#timers.push(setTimeout(resolve, delay)); }));
   }
 
   /** Waits for one step of a practice, and ends it if it was stopped meanwhile. */
@@ -228,30 +228,30 @@ export class EarTrainingView {
     return result;
   }
 
-  #later(delay, action) {
-    this.#timers.push(setTimeout(action, delay));
-  }
-
-  #clearTimers() {
-    this.#timers.forEach(clearTimeout);
-    this.#timers = [];
-  }
-
   // ---------- Display ----------
 
-  #show(note, message) {
-    $('ear-heard').textContent = note === null ? '–' : bothNames(note);
-    if (message) $('ear-message').textContent = message;
-    this.#buttons.forEach((button, i) => button.classList.toggle('current', i === note));
+  #say(message) {
+    $('ear-message').textContent = message;
   }
 
-  #enableNotes(on) {
-    for (const button of this.#buttons) button.disabled = !on;
+  #enable(on) {
+    for (const button of this.#buttons.values()) button.disabled = !on;
+    $('ear-again').disabled = !on;
   }
-}
 
-/** Any note but the last one, which would be too easy. */
-function anotherNote(last) {
-  if (last === null) return Math.floor(Math.random() * 12);
-  return (last + 1 + Math.floor(Math.random() * 11)) % 12;
+  /** Shows which answer was right, or none for null. */
+  #mark(right) {
+    for (const [answer, button] of this.#buttons) button.classList.toggle('answer', answer === right);
+  }
+
+  #setScore(score) {
+    if (score.level !== this.#score.level) this.#store.setLevel(score.level);
+    this.#score = score;
+    this.#showScore();
+  }
+
+  #showScore() {
+    const { right, all } = this.#count;
+    $('ear-score').textContent = all ? `${right} of ${all} correct` : '';
+  }
 }

@@ -38,10 +38,16 @@ export function columnBeats(tab) {
   const all = bars(tab);
   const share = ({ columns, closed }) => (closed && full ? LENGTHS.find((length) => near(length, full / columns.length)) : undefined);
   let last = USUAL;
+  let early = 0; // How long a pick-up is
   all.forEach((bar, i) => {
     let length = share(bar);
     // A first bar much shorter than the next is a pick-up, in the same notes
-    if (i === 0 && all[1] && bar.columns.length < all[1].columns.length / 2) length = share(all[1]) ?? length;
+    if (i === 0 && all[1] && bar.columns.length < all[1].columns.length / 2) {
+      length = share(all[1]) ?? length;
+      early = bar.columns.length * length;
+    }
+    // The last bar can make up for it, by being that much shorter
+    if (early && i === all.length - 1 && near(bar.columns.length * last, full - early)) length = last;
     // A bar that does not add up, or is not finished, goes on as the last one did
     last = length ?? last;
     for (const column of bar.columns) lengths[column] = last;

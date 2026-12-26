@@ -98,7 +98,7 @@ for (const instrument of INSTRUMENTS) {
     assert.equal(new Set(instrument.tunings.map((t) => t.id)).size, instrument.tunings.length);
     assert.equal(new Set(instrument.tunings.map((t) => t.notes)).size, instrument.tunings.length);
     for (const { id, notes } of instrument.tunings) {
-      assert.equal(notes.split(' ').length, instrument.strings.length, id);
+      assert.equal(notes.split(' ').length, instrument.count, id);
       const tuned = setUp(instrument, id);
       const { sampleRate: rate, minHz } = listeningFor(tuned);
       for (const { midi } of tuned.strings) {
@@ -172,4 +172,13 @@ test('steadying: wobble shrinks, stray readings vanish, a real change gets throu
   assert.ok(Math.abs(last - 40.2) < 0.02, String(last));
   for (let i = 0; i < 5; i++) last = feed(45); // Next string: jumps
   assert.equal(last, 45);
+});
+
+test('a guitar has the sound and the strings of its kind', () => {
+  const [guitar] = INSTRUMENTS;
+  const kinds = guitar.materials.map(({ id, type }) => [type, setUp(guitar, 'standard', id)]);
+  assert.deepEqual(kinds.map(([type, ready]) => [type, ready.stringSound.samples]), [['Acoustic', 'steel'], ['Classical', 'nylon'], ['Electric', 'electric']]);
+  assert.deepEqual(kinds.map(([, { strings }]) => strings.filter(({ wound }) => wound).length), [4, 3, 3]);
+  for (const { materials, count } of INSTRUMENTS) for (const { gauges } of materials) assert.equal(gauges.length, count);
+  assert.ok(setUp(guitar, 'nashville', 'steel').strings[5].gauge < setUp(guitar, 'standard', 'steel').strings[5].gauge);
 });

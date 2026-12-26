@@ -68,9 +68,9 @@ export function tabSteps(tab, range, backwards = false) {
   return steps;
 }
 
-function howToPlay({ fret, wrap, marks }, above, string, strings) {
+function howToPlay({ fret, wrap, marks, level = 1 }, above, string, strings) {
   return {
-    level: (wrap === '(' ? 0.5 : 1) * (above.includes('>') ? 1.3 : 1),
+    level: level * (wrap === '(' ? 0.5 : 1) * (above.includes('>') ? 1.3 : 1),
     mute: fret === 'x',
     palm: above.includes('PM'),
     bend: marks.includes('b'),

@@ -3,21 +3,25 @@
 // the same way: a place on the staff is chosen first, and then written on.
 
 import {
-  ABOVE, CHORD_LENGTH, FINGERS, HIDDEN, LINKS, MARKS, MAX_CAPO, SIGNATURES, clearArea, copyArea, deleteArea, fromText, insertBar, insertColumns, isBlank,
-  insertBars, insertLine, isEmpty, isWritten, lastFret, lineAt, lines, newNote, newTab, paste, pitchOf, removeColumns, stringFor, tabInstrument, toText, trimLine, withAbove, withCell, withChord, withSetUp,
+  ABOVE, CHORD_LENGTH, FINGERS, HIDDEN, LINKS, MARKS, SIGNATURES, clearArea, copyArea, deleteArea, fromText, insertBar, insertColumns, isBlank,
+  insertBars, insertLine, pasteBars, readHead, isEmpty, isWritten, lastFret, lineAt, lines, newNote, newTab, paste, pitchOf, removeColumns, stringFor, tabInstrument, toText, trimLine, withAbove, withCell, withChord, withSetUp,
   withRoom,
 } from './tab.js';
 import { canGuessKey, canGuessSignature, guessKey, guessSignature } from './guess.js';
-import { KEYS, keyLabel, keyName, spelled } from './key.js';
+import { KEYS, keyLabel, keyName, moveKey, spelled } from './key.js';
 import { ask } from './ask.js';
+import { drawShape } from './chord-shape.js';
+import { TINY, drawTiny } from './tab-picture.js';
 import { withSignature } from './rebar.js';
 import { say } from './notice.js';
-import { PlayerWindow } from './player-window.js';
 import { showPreview } from './print-preview.js';
 import { letterOf, notesAt, placeOf, score, stringAt } from './score.js';
-import { QUARTER, depthBelow, digit, drawPlace, drawScore, keyWidth, placeAt } from './score-view.js';
+import { depthBelow, digit, drawPlace, drawScore, keyWidth, placeAt } from './score-view.js';
+import { drawTabHead } from './tab-head.js';
+import { transposed } from './transpose.js';
 import { makeStepper } from './stepper.js';
 import { svg } from './svg.js';
+import { buttonGroup, fillList, fillShowMenu, makeFold, picture, popUpAt, setUpIcons } from './toolbar.js';
 import { isWriting, readTab, tabToText, tabToWriting, writeTab } from './tab-writing.js';
 import { tabSteps } from './tab-steps.js';
 import { bars, beatMarks, placeInBar } from './tab-time.js';
@@ -57,15 +61,9 @@ export const SIGNS = [
     { bar: ':|', name: 'Repeat End' },
   ],
 ];
-// The other buttons, for the book and for editing: what each does, its name, its
-// keys with Ctrl, and its picture
+// The other buttons, for editing: what each does, its name, its keys with Ctrl, and its picture
 const PLUS = (x) => `M${x} 9V15M${x - 3} 12H${x + 3}`;
-const BOOK = [
-  { does: 'open', name: 'Open Tab', path: 'M3 20V5H9L11 7H19V10M3 20L6 10H22L19 20Z' },
-  { does: 'new', name: 'New Tab', path: 'M6 3H14L18 7V21H6ZM14 3V7H18M12 10V18M8 14H16' },
-  { does: 'save', name: 'Save Tab', path: 'M4 4H17L20 7V20H4ZM8 4V9H15V4M7 20V13H17V20' },
-  { does: 'remove', name: 'Delete Tab', path: 'M4 6H20M9 6V3H15V6M6 6L7 21H17L18 6M10 10V17M14 10V17' },
-];
+const MICROPHONE = 'M12 3A3 3 0 0 0 9 6V11A3 3 0 0 0 15 11V6A3 3 0 0 0 12 3ZM5.5 11A6.5 6.5 0 0 0 18.5 11M12 17.5V21M8.5 21H15.5'; // On tabs that were transcribed
 const PRINT = 'M7 9V3H17V9M7 17H4V9H20V17H17M7 14H17V21H7Z';
 const EDITS = [
   [
@@ -92,15 +90,15 @@ const OVER = [
   { sign: 'p', name: 'Thumb' }, { sign: 'i', name: 'Index Finger' }, { sign: 'm', name: 'Middle Finger' }, { sign: 'a', name: 'Ring Finger' },
   { sign: 'n', name: 'Downstroke' }, { sign: 'V', name: 'Upstroke' },
 ];
-// What the menu on the tab can change about how it looks: the settings to change, and whether it is on now
+// What the menu on the tab can show: whether it is on now, and the setting to change for it
 const LOOK = [
-  { name: 'Show as Text', changes: ({ format }) => ({ tabFormat: format === 'text' ? 'tab' : 'text' }), on: ({ format }) => format === 'text' },
-  { name: 'Show Score', changes: ({ score: on }) => ({ score: !on }), on: (look) => look.score },
-  { name: 'Show Stems', changes: ({ stems }) => ({ stems: !stems }), on: (look) => look.stems },
-  { name: 'Show Beats', changes: ({ beats }) => ({ beats: !beats }), on: (look) => look.beats },
-  { name: 'Show Info', changes: ({ info }) => ({ tabInfo: !info }), on: (look) => look.info, last: true },
-  ...[['frets', 'Show Number'], ['notes', 'Show Notes'], ['both', 'Show Both']].map(([labels, name]) => (
-    { name, changes: () => ({ labels }), on: (look) => look.labels === labels })),
+  { name: 'Beats', on: ({ beats }) => beats, setting: (beats) => ({ beats }) },
+  { name: 'Chords (Big)', on: ({ chords }) => chords, setting: (tabChords) => ({ tabChords }) },
+  { name: 'Chords (Small)', on: ({ tinyChords }) => tinyChords, setting: (tabTinyChords) => ({ tabTinyChords }) },
+  { name: 'Info', on: ({ info }) => info, setting: (tabInfo) => ({ tabInfo }) },
+  { name: 'Score', on: ({ score: on }) => on, setting: (on) => ({ score: on }) },
+  { name: 'Stems', on: ({ stems }) => stems, setting: (stems) => ({ stems }) },
+  { name: 'Text', on: ({ format }) => format === 'text', setting: (on) => ({ tabFormat: on ? 'text' : 'tab' }) },
 ];
 const STROKES = { n: '\uE610', V: '\uE612' }; // In the Bravura font
 const PAPER = 690; // The width of a page inside its margins, in pixels, on Letter or A4
@@ -149,7 +147,6 @@ const PADDING = 32; // At both sides together, as in style.css
 export class TabsView {
   #store;
   #transport;
-  #window;
   #tab;
   #name = null; // What it is saved as in the book, if it is
   #saved = null; // Its text there, to tell whether anything would be lost
@@ -166,9 +163,12 @@ export class TabsView {
   #typing = false; // Whether the next digit belongs to the number at the cursor
   #width = 0; // What there was to draw on
   #showZoom;
+  #showCapo;
+  #showMoved;
+  #showTools;
   #naming = false; // Whether the pointer has just gone down on the place for a chord
   #press = null; // Where the pointer went down, and whether that was already chosen
-  #undone = []; // States to go forward to, and back to: { columns, starts, signature, at, anchor, place }
+  #undone = []; // States to go forward to, and back to: { columns, starts, signature, moved, at, anchor, place }
   #done = [];
   #settled = null; // The state as it is now
   #merging = null; // What the last change was, if more of the same count as one
@@ -185,8 +185,9 @@ export class TabsView {
    * controls for editing; current(), the instrument
    * in use from setUp(); choose({ instrument, tuning, capo }) to change it;
    * setCapo(capo), which does not stop what is playing; tuningOptions(instrument);
-   * sound(); and look(), how to draw tabs: { stems, score, info, labels, size,
-   * font, fontName }.
+   * sound(); and look(), how to draw tabs: { stems, score, beats, info, chords, tinyChords,
+   * labels, format, size, font, fontName, leftHanded }; ownChords(), the names of the user's own; and shapeOf(name),
+   * how to play a chord, as from firstShape().
    */
   constructor(player, store) {
     this.#store = store;
@@ -194,14 +195,14 @@ export class TabsView {
       steps: (backwards) => this.#steps(backwards),
       start: (backwards) => (backwards ? 0 : placeInBar(this.#tab, this.#steps(false)[0]?.column)),
       metronome: store.metronome,
+      wait: store.wait,
       sound: () => store.sound(),
       onStep: (column) => this.#showPlayhead(column),
       onBpm: (bpm) => this.#adjust({ bpm }),
       onRange: () => this.#draw(),
       onProblem: (message) => this.#say(message),
-    });
-    this.#window = new PlayerWindow($('tab-transport'), { onSpace: () => this.#transport.toggle(), onClose: () => this.stop() });
-    $('tab-player').addEventListener('click', () => this.#window.open());
+    }, { row: true });
+    $('tab-listen').addEventListener('click', () => this.#transcribe());
     $('tab-signature').append(new Option('None', ''), ...SIGNATURES.map((signature) => new Option(signature)));
     $('tab-signature').addEventListener('change', () => this.#setSignature($('tab-signature').value));
     $('tab-key').append(new Option('None', ''), ...['Major', 'Minor'].map((label, minor) => {
@@ -224,21 +225,21 @@ export class TabsView {
     });
     // A tab that is pasted goes into the editor wherever the focus is, such as the name of a new one
     $('view-tabs').ownerDocument.addEventListener('paste', (event) => this.#pasteAnywhere(event), { capture: true });
+    this.#showMoved = makeStepper('tab-transpose', (moved) => {
+      const semitones = moved - (this.#tab.moved ?? 0);
+      const tab = transposed(this.#tab, semitones);
+      if (tab) this.#inPlace(() => this.#change({ ...tab, moved }, 'transpose'));
+      else this.#say(semitones > 0 ? 'It cannot go any higher on this instrument' : 'It cannot go any lower in this tuning');
+    });
     this.#showZoom = makeStepper('tab-zoom', (zoom) => {
       store.setSize(zoom);
       this.#draw();
     });
-    $('tab-capo').max = MAX_CAPO;
-    $('tab-capo').addEventListener('focus', () => $('tab-capo').select());
-    $('tab-capo').addEventListener('change', () => {
-      const capo = Math.max(0, Math.min(MAX_CAPO, Math.round($('tab-capo').valueAsNumber || 0)));
+    this.#showCapo = makeStepper('tab-capo', (capo) => {
       store.setCapo(capo);
       this.#adjust(withSetUp(this.#tab, { capo }));
     });
-    $('tab-capo').addEventListener('keydown', ({ key }) => {
-      if (key === 'Escape') $('tab-capo').value = this.#tab.capo;
-      if (key === 'Enter' || key === 'Escape') this.#focus(); // Which takes the number
-    });
+    $('tab-capo').addEventListener('keydown', ({ key }) => { if (key === 'Enter' || key === 'Escape') this.#focus(); });
     // Tabs are as wide as the window
     new ResizeObserver(() => {
       if (this.#tab && !this.#paper && $('segments').clientWidth !== this.#width && $('segments').clientWidth > 0) this.#draw();
@@ -280,7 +281,6 @@ export class TabsView {
 
   close() {
     this.stop();
-    this.#window.close();
   }
 
   stop() {
@@ -332,20 +332,11 @@ export class TabsView {
   // ---------- The book ----------
 
   #setUpBook() {
-    const show = ({ does, name, path }) => {
-      const button = Object.assign(document.createElement('button'), { id: `tab-${does}`, title: name });
-      button.setAttribute('aria-label', name);
-      button.append(picture(path));
-      return button;
-    };
-    const todo = { new: () => this.#startNew(), save: () => this.#save(), remove: () => this.#remove() };
-    $('tab-book').append(buttonGroup(BOOK.map((entry) => {
-      const button = show(entry);
-      if (entry.does === 'open') button.setAttribute('popovertarget', 'tab-list');
-      else button.addEventListener('click', () => this.#inBook(todo[entry.does]));
-      return button;
-    })));
-    $('tab-list').addEventListener('beforetoggle', ({ newState }) => { if (newState === 'open') this.#listTabs(); });
+    setUpIcons('tab', 'Tab', {
+      list: 'tab-list',
+      onOpen: () => this.#listTabs(),
+      todo: { new: () => this.#inBook(() => this.#startNew()), save: () => this.#inBook(() => this.#save()), remove: () => this.#inBook(() => this.#remove()) },
+    });
 
     const name = $('tab-name');
     name.addEventListener('change', () => this.#takeName());
@@ -364,11 +355,17 @@ export class TabsView {
       this.#focus(); // Which takes the name, if it is another
     });
 
-    $('tab-tools').addEventListener('click', () => {
-      this.#store.showTools(!this.#store.toolsShown());
-      this.#showTools();
+    this.#showTools = makeFold('tab-tools', 'Toolbar', {
+      shown: () => this.#store.toolsShown(),
+      choose: (shown) => this.#store.showTools(shown),
+      apply: (shown) => {
+        $('tab-main').hidden = !shown;
+        $('tab-icons').hidden = !shown || this.#asText;
+        $('tab-listen').hidden = this.#asText;
+        $('tab-converting').hidden = !shown || !this.#asText;
+        $('tab-bar').classList.toggle('folded', !shown);
+      },
     });
-    this.#showTools();
   }
 
   // ---------- Text format, and printing ----------
@@ -629,19 +626,6 @@ export class TabsView {
     if (document.activeElement !== $('tab-name') || this.#name !== null) this.#focus();
   }
 
-  /** Shows or hides the controls for editing. */
-  #showTools() {
-    const shown = this.#store.toolsShown();
-    const button = $('tab-tools');
-    $('tab-main').hidden = !shown;
-    $('tab-icons').hidden = !shown || this.#asText;
-    $('tab-converting').hidden = !shown || !this.#asText;
-    $('tab-bar').classList.toggle('folded', !shown);
-    button.querySelector('span').textContent = shown ? 'Hide' : 'Show';
-    button.title = shown ? 'Hide the Editor' : 'Show the Editor';
-    button.setAttribute('aria-expanded', String(shown));
-  }
-
   /** Shows which things there are to do with the book. */
   #showBook() {
     $('tab-open').disabled = !this.#store.library.tabs.some(({ name }) => name !== this.#name);
@@ -651,16 +635,10 @@ export class TabsView {
 
   /** Lists the tabs in the book, to open one. */
   #listTabs() {
-    $('tab-list').replaceChildren(...this.#store.library.tabs.map(({ name, text }) => {
-      const button = Object.assign(document.createElement('button'), { type: 'button', disabled: name === this.#name });
-      button.append(
-        Object.assign(document.createElement('span'), { textContent: name }),
-        Object.assign(document.createElement('small'), { textContent: readHead(text) }));
-      button.addEventListener('click', () => {
-        $('tab-list').hidePopover();
-        this.#inBook(() => this.#openText(text, name));
-      });
-      return button;
+    fillList('tab-list', this.#store.library.tabs.map(({ name, text, transcribed }) => {
+      const sign = transcribed ? Object.assign(document.createElement('span'), { className: 'transcribed', title: 'Transcribed' }) : null;
+      sign?.append(picture(MICROPHONE));
+      return { name, about: readHead(text), disabled: name === this.#name, sign, open: () => this.#inBook(() => this.#openText(text, name)) };
     }));
   }
 
@@ -721,6 +699,11 @@ export class TabsView {
     this.#change(tab);
     this.#forget();
     this.#focus();
+  }
+
+  /** Opens a tab from the book by its name. */
+  openSaved(name) {
+    return this.#inBook(() => this.#openText(this.#store.library.find(name).text, name));
   }
 
   #openText(text, name) {
@@ -897,7 +880,7 @@ export class TabsView {
   }
 
   #settle() {
-    this.#settled = { columns: this.#tab.columns, starts: this.#tab.starts, signature: this.#tab.signature, at: this.#at, anchor: this.#anchor, place: this.#place };
+    this.#settled = { columns: this.#tab.columns, starts: this.#tab.starts, signature: this.#tab.signature, moved: this.#tab.moved ?? 0, at: this.#at, anchor: this.#anchor, place: this.#place };
     $('tab-undo').disabled = this.#done.length === 0;
     $('tab-redo').disabled = this.#undone.length === 0;
   }
@@ -922,13 +905,15 @@ export class TabsView {
   #travel(from, to) {
     if (from.length === 0) return;
     to.push(this.#settled);
-    const { columns, starts, signature, at, anchor, place } = from.pop();
+    const { columns, starts, signature, moved, at, anchor, place } = from.pop();
     this.#at = at;
     this.#place = this.#store.look().score ? place : null;
     if (this.#place === null && at.string < 0) this.#at = { ...at, string: 0 };
     this.#anchor = anchor;
     this.#merging = null;
-    this.#put({ ...this.#tab, columns, starts, signature });
+    // The key goes with the notes
+    const key = moveKey(this.#tab.key, moved - (this.#tab.moved ?? 0));
+    this.#put({ ...this.#tab, columns, starts, signature, moved, key });
   }
 
   /** What is highlighted, or else the place at the cursor. */
@@ -1053,6 +1038,9 @@ export class TabsView {
       type: 'text', value: chord, maxLength: CHORD_LENGTH, autocomplete: 'off', placeholder: 'Chord',
     });
     field.setAttribute('aria-label', 'Name of the Chord');
+    // The user's own can be chosen from
+    $('own-chords').replaceChildren(...this.#store.ownChords().map((name) => new Option(name)));
+    field.setAttribute('list', 'own-chords');
     const chosen = new Set(above);
     const played = cells.some((cell) => cell !== null);
     const picks = OVER.map(({ sign, name }) => {
@@ -1356,38 +1344,29 @@ export class TabsView {
 
     const menu = $('tab-menu');
     let spot = [0, 0];
-    const showAt = (popover) => {
-      Object.assign(popover.style, { inset: 'auto', positionArea: 'none', margin: 0 });
-      popover.showPopover();
-      popover.style.left = `${Math.min(spot[0], innerWidth - popover.offsetWidth - 8)}px`;
-      popover.style.top = `${Math.min(spot[1], innerHeight - popover.offsetHeight - 8)}px`;
-    };
-    // The same choices as in the settings, apart from the font
-    const choices = LOOK.map(({ name, changes, on }, i) => {
-      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: name });
-      button.setAttribute('role', 'menuitemcheckbox');
-      button.addEventListener('click', () => {
-        menu.hidePopover();
-        this.#store.setLook(changes(this.#store.look()));
+    const showAt = (popover) => popUpAt(popover, ...spot);
+    const update = fillShowMenu(menu, LOOK.map(({ name, setting, on }) => ({
+      name, on: () => on(this.#store.look()), act: () => {
+        this.#store.setLook(setting(!on(this.#store.look())));
         this.#inPlace(() => this.open());
-      });
-      if (LOOK[i - 1]?.last) menu.append(document.createElement('hr'));
-      menu.append(button);
-      return { button, on };
-    });
+      },
+    })));
     $('view-tabs').addEventListener('contextmenu', (event) => {
       if (event.target.closest('.tab-tools, .drop')) return;
       event.preventDefault();
       if (event.target.closest('.over-card')) return;
-      const look = this.#store.look();
-      for (const { button, on } of choices) button.setAttribute('aria-checked', String(on(look)));
-      $('tab-menu-bars').hidden = $('tab-menu-line').hidden = this.#asText; // Nothing can be put in there
+      update();
+      $('tab-menu-listen').hidden = $('tab-menu-bars').hidden = $('tab-menu-line').hidden = this.#asText; // Nothing can be put in there
       const over = event.target.closest('.chord, .above, .picking');
       const column = this.#placeOf(event.target)?.column ?? this.#spotAt(event)?.column ?? (over && Number(over.dataset.column));
       const { from, to } = this.#area();
       if (!this.#asText && column !== undefined && column !== null && (column < from || column > to)) this.#choose(this.#placeOf(event.target) ?? { column, string: 0 });
       spot = [event.clientX, event.clientY];
       showAt(menu);
+    });
+    $('tab-menu-listen').addEventListener('click', () => {
+      menu.hidePopover();
+      this.#transcribe();
     });
     $('tab-menu-bars').addEventListener('click', () => {
       menu.hidePopover();
@@ -1478,6 +1457,22 @@ export class TabsView {
   }
 
   /** Inserts as many empty columns as are highlighted, or one, and goes to the first. */
+  /** Listens to something being played, to be put in at the cursor. */
+  #transcribe() {
+    this.stop();
+    const { signature, bpm } = this.#tab;
+    this.#store.transcribe({ signature, bpm }, (played) => {
+      const fresh = isEmpty(this.#tab);
+      const { column } = this.#at;
+      const { tab, last } = pasteBars(this.#tab, played.columns, column);
+      this.#anchor = null;
+      this.#place = null;
+      this.#at = { column: Math.min(last + 1, tab.columns.length - 1), string: Math.max(0, this.#at.string) };
+      this.#change(fresh ? { ...tab, bpm: played.bpm } : tab);
+      this.#focus();
+    });
+  }
+
   #insert(column, ending = false) {
     const { from, to } = this.#area();
     this.#at = { column, string: this.#at.string };
@@ -1592,7 +1587,9 @@ export class TabsView {
       $(id).disabled = !can;
       $(id).title = can ? name : `${name} (needs more notes)`;
     }
-    $('tab-capo').value = tab.capo;
+    $('tab-capo').max = this.#store.current().frets;
+    this.#showCapo(tab.capo);
+    this.#showMoved(tab.moved ?? 0);
     this.#showZoom(this.#store.look().size);
     this.#showBook();
     this.#sizes = sizesFor(look.font, look.fontName);
@@ -1601,7 +1598,9 @@ export class TabsView {
 
     this.#width = this.#paper ? PAPER + PADDING : $('segments').clientWidth;
     const labels = this.#labels(look.labels);
-    const widths = evenWidths(tab.columns.map((column, i) => columnWidth(column, labels[i], this.#sizes)), this.#sizes.column);
+    const widths = evenWidths(tab.columns.map((column, i) => (
+      // Two small pictures side by side need more room
+      Math.max(columnWidth(column, labels[i], this.#sizes), look.tinyChords && column.chord && tab.columns[i + 1]?.chord ? TINY.wide + 4 : 0))), this.#sizes.column);
     const all = wrap(tab, widths, (this.#width - PADDING) / (size / 100), CLEF + (look.score ? keyWidth(tab) : 0));
     const music = look.score && !this.#asText ? score(tab) : null;
     const beats = look.beats && tab.signature ? beatMarks(tab) : null;
@@ -1612,7 +1611,8 @@ export class TabsView {
     for (const { to } of all) if (tab.columns[to].bar) widths[to] = barWidth(tab.columns[to].bar);
     this.#staves.clear();
     sheet.style.setProperty('--font-name', `"${look.fontName}"`);
-    if (look.info && !this.#asText) sheet.append(this.#drawHead());
+    if (look.info && !this.#asText) sheet.append(drawTabHead(this.#tab, this.#transport.range));
+    if (look.chords && !this.#asText) sheet.append(...this.#drawChords(look.leftHanded));
     if (!this.#asText) sheet.append(...all.map((line) => this.#drawLine(line, { look, labels, widths, music, beats })));
     $('segments').replaceChildren(sheet);
     this.#format = look.format;
@@ -1623,19 +1623,21 @@ export class TabsView {
     else if (!this.#paper) this.#showChosen();
   }
 
-  /** How the tab is set, above the first line. */
-  #drawHead() {
-    const { bpm, capo, key, signature } = this.#tab;
-    const { range } = this.#transport;
-    const head = Object.assign(document.createElement('div'), { className: 'tab-head' });
-    const mark = document.createElement('span');
-    mark.append(Object.assign(document.createElement('b'), { textContent: QUARTER }), ` = ${range ? `${range.from}–${range.to}` : bpm}`);
-    head.append(...[
-      `Tuning: ${$('tab-tuning').selectedOptions[0].text.replace(':', ',')}`, `Capo: ${capo || 'None'}`, `Key: ${key ? keyName(key) : 'None'}`, `Signature: ${signature || 'None'}`,
-    ].map((textContent) => Object.assign(document.createElement('span'), { textContent })), mark);
-    return head;
+  /** The chords that are named in the tab, as pictures. */
+  #drawChords(leftHanded) {
+    const names = [...new Set(this.#tab.columns.flatMap(({ chord }) => chord ?? []))];
+    const box = Object.assign(document.createElement('div'), { className: 'song-shapes' });
+    box.append(...names.flatMap((name) => {
+      const shape = this.#store.shapeOf(name);
+      if (!shape) return [];
+      const figure = document.createElement('figure');
+      figure.append(Object.assign(document.createElement('figcaption'), { textContent: name }), drawShape(shape.chord, shape.way, leftHanded));
+      return [figure];
+    }));
+    return box.children.length ? [box] : [];
   }
 
+  /** How the tab is set, above the first line. */
   /** What to write for each cell: { text, name }, with the note's name if it goes after its number. */
   #labels(kind) {
     const { flats } = tabInstrument(this.#tab);
@@ -1667,11 +1669,12 @@ export class TabsView {
       box.append(element);
       return element;
     };
+    const tiny = look.tinyChords && this.#tab.columns.some(({ chord }) => chord) ? TINY.high : 0;
     const template = [lead, ...widths.slice(from, to + 1), ...(adding ? [END] : [])];
     box.style.gridTemplateColumns = template.map((width) => `${width}px`).join(' ');
     const has = (test) => columns.some((c) => c.above?.some(test));
     const chords = this.#paper && !columns.some((c) => c.chord) ? 0 : 20; // Room to put one, except on a page
-    box.style.gridTemplateRows = `${chords}px ${has(isPicking) ? 24 : 0}px ${has((sign) => !isPicking(sign)) ? 20 : 0}px ${beats ? 16 : 0}px repeat(${strings}, var(--row)) ${stems ? 20 : 0}px auto`;
+    box.style.gridTemplateRows = `${chords && chords + tiny}px ${has(isPicking) ? 24 : 0}px ${has((sign) => !isPicking(sign)) ? 20 : 0}px ${beats ? 16 : 0}px repeat(${strings}, var(--row)) ${stems ? 20 : 0}px auto`;
     box.style.setProperty('--strings', strings);
     box.classList.toggle('ended', final || Boolean(columns.at(-1).bar && columns.at(-1).bar !== HIDDEN));
 
@@ -1717,6 +1720,8 @@ export class TabsView {
       slot.dataset.column = from + i;
       slot.title = 'Chord';
       slot.append(Object.assign(document.createElement('b'), { textContent: column.chord ?? '' }));
+      const shape = tiny && column.chord ? this.#store.shapeOf(column.chord) : null;
+      if (shape) add('tiny-chord', place, 1).append(svg('svg', { width: TINY.wide, height: TINY.high }, drawTiny(shape.way, 0, 0)));
       const [picking, signs] = [column.above.filter(isPicking), column.above.filter((sign) => !isPicking(sign))];
       if (picking.length) {
         const over = add('picking', place, 2);
@@ -1832,18 +1837,6 @@ function readText(node) {
 const withEmpty = (tab, column) => clearArea(tab, { from: column, to: column, top: 0, bottom: Infinity }).tab;
 
 /** The instrument and tuning of a tab, as its text names them. */
-const readHead = (text) => /^Instrument: (.*)\r?\nTuning: (.*)/.exec(text)?.slice(1).join(', ') ?? '';
-
-const picture = (path) => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: path }));
-
-/** Buttons side by side, which leave the focus in the tab when clicked. */
-function buttonGroup(buttons) {
-  const box = Object.assign(document.createElement('div'), { className: 'signs' });
-  for (const button of buttons) button.type = 'button';
-  box.append(...buttons);
-  box.addEventListener('pointerdown', (event) => event.preventDefault());
-  return box;
-}
 
 const isStroke = (sign) => sign === 'n' || sign === 'V';
 const isPicking = (sign) => isStroke(sign) || FINGERS.includes(sign);

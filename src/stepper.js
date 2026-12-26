@@ -17,7 +17,7 @@ export function makeStepper(id, onChange) {
   };
   field.addEventListener('input', () => {
     // While a number is being typed, wait until it makes sense
-    if (/^\d+$/.test(field.value)) change(Number(field.value));
+    if (/^-?\d+$/.test(field.value)) change(Number(field.value));
   });
   field.addEventListener('focus', () => field.select());
   field.addEventListener('blur', () => { field.value = current; });

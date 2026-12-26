@@ -14,6 +14,9 @@ const RING_SECONDS = 4.5; // The longest a struck note may last
 // How notes in a tab are played. Times are in seconds, and pitches in cents
 const PICK = 0.035; // The pluck at the start of a recording, left out of legato notes
 const STRUM = 0.014; // From one string to the next
+const CHORD_STRUM = 0.024; // From one string to the next, for a whole chord by hand
+const CHORD_LEVEL = 0.8;
+const vary = (by) => (Math.random() * 2 - 1) * by;
 const BEND = 200; // A whole step
 const VIBRATO = 28;
 const VIBRATO_HZ = 5.5;
@@ -36,6 +39,7 @@ export class Player {
   #loading = new Map(); // Recordings asked for: file name to a promise
   #recordings = new Map(); // Recordings ready: file name to samples
   #notes = new Map(); // Finished notes, by recording and pitch
+  #room = null; // An echo for chords, made when first needed
   #lastTake = new Map(); // The recording last used for each note
   #voices = new Map(); // What is sounding, by string: { source, gain, held }
   #repeat = null; // Timer for the next repeat
@@ -100,6 +104,31 @@ export class Player {
     this.#start(note.string, note.midi, sound, start, note, Math.max(0.03, seconds - note.delay * STRUM));
   }
 
+  /**
+   * Strums a chord once, as a hand does: notes are { string, midi } from the first
+   * string met. No two strings are met equally hard, evenly apart or perfectly in
+   * tune, and each comes from its own place, in a small room.
+   */
+  strum(notes, sound, at, seconds) {
+    let start = at;
+    notes.forEach((note, i) => {
+      const across = notes.length > 1 ? i / (notes.length - 1) : 0;
+      this.pluck(note, sound, start, seconds, across);
+      // The hand speeds up on its way
+      start += CHORD_STRUM * (1.15 - 0.4 * across) * (1 + vary(0.2));
+    });
+  }
+
+  /**
+   * Plays one note by hand, across being how far its string is from the first, 0 to 1, and fret, if it is known, how
+   * much of that is stopped: the shorter a string, the duller it is for its pitch and the sooner it dies away.
+   */
+  pluck({ string, midi, fret = 0 }, sound, at, seconds, across) {
+    this.#room ??= this.#makeRoom();
+    const how = { level: CHORD_LEVEL * (1 - 0.18 * across) * (1 + vary(0.1)), cents: vary(3), pan: (across - 0.5) * 0.5 + vary(0.04), room: this.#room, dull: Math.min(6, fret * 0.3) };
+    this.#start(string, midi, sound, at, how, seconds * (1 - Math.min(24, fret) / 50));
+  }
+
   /** Silences everything. */
   stop() {
     this.#run++;
@@ -157,10 +186,21 @@ export class Player {
     const colour = new BiquadFilterNode(this.#context, {
       type: 'highshelf',
       frequency: 2500,
-      gain: (force - 0.5) * 3,
+      gain: (force - 0.5) * 3 - (how?.dull ?? 0),
     });
     const gain = new GainNode(this.#context, { gain: STRUCK_LEVEL * (0.86 + 0.14 * force) });
-    source.connect(colour).connect(gain).connect(this.#mixer);
+    source.connect(colour).connect(gain);
+    if (how?.room) {
+      source.detune.value = how.cents;
+      const place = new StereoPannerNode(this.#context, { pan: how.pan });
+      gain.connect(place).connect(this.#mixer);
+      place.connect(how.room);
+      gain.gain.value *= how.level;
+      gain.gain.setTargetAtTime(0, at + seconds, 0.25); // Until the hand rests on the strings
+      source.start(at);
+      return { source, gain, held: false };
+    }
+    gain.connect(this.#mixer);
     if (how) this.#shape({ source, colour, gain }, how, seconds, at);
     source.start(at, how?.legato ? PICK : 0);
     return { source, gain, held: false };
@@ -265,6 +305,27 @@ export class Player {
     const mixer = new GainNode(this.#context, { gain: 1 / RANGE });
     mixer.connect(new WaveShaperNode(this.#context, { curve, oversample: '4x' })).connect(this.#analyser);
     return mixer;
+  }
+
+  /** The echo of a small wooden room: a few walls, then many reflections that die away, the high ones first. */
+  #makeRoom() {
+    const rate = this.#context.sampleRate;
+    const echo = this.#context.createBuffer(2, Math.round(rate * 0.55), rate);
+    for (let side = 0; side < 2; side++) {
+      const samples = echo.getChannelData(side);
+      let soft = 0;
+      for (let i = Math.round(rate * 0.012); i < samples.length; i++) {
+        const time = i / rate;
+        soft += (Math.random() * 2 - 1 - soft) * Math.max(0.06, 0.5 - time * 1.4);
+        samples[i] = soft * Math.exp(-time * 11);
+      }
+      for (const [time, level] of [[0.0071, 0.5], [0.0113, 0.4], [0.0179, 0.32], [0.0237, 0.24]]) {
+        samples[Math.round(rate * (time + side * 0.0013))] += level;
+      }
+    }
+    const room = new ConvolverNode(this.#context, { buffer: echo });
+    room.connect(new GainNode(this.#context, { gain: 0.2 })).connect(this.#mixer);
+    return room;
   }
 
   #record(file) {

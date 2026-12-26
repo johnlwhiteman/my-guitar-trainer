@@ -17,7 +17,7 @@
 //   marks     the signs written after it, in the order of MARKS
 
 import { findKey, moveKey } from './key.js';
-import { INSTRUMENTS, findInstrument, setUp } from './instruments.js';
+import { INSTRUMENTS, findInstrument, setUp, learnTuning } from './instruments.js';
 import { noteName } from './notes.js';
 
 export const COLUMNS = 16; // In a new line
@@ -29,11 +29,10 @@ export const FINGERS = ['p', 'i', 'm', 'a']; // Of the picking hand: thumb, inde
 export const ABOVE = ['PM', '>', 'n', 'V', ...FINGERS];
 const CLOSE = { '': '', '(': ')', '<': '>' };
 
-export const MAX_CAPO = 12;
 export const SIGNATURES = ['2/4', '3/4', '4/4', '5/4', '6/4', '7/4', '3/8', '6/8', '7/8', '9/8', '12/8'];
 const DEFAULT_BPM = 100;
 
-export const CHORD_LENGTH = 12; // Letters
+export const CHORD_LENGTH = 20; // Letters
 /** A chord's name as it is kept: on one line, without the sign that goes between two of them. */
 const chordName = (text) => text.replace(/[|\s]+/g, ' ').trim().slice(0, CHORD_LENGTH).trim();
 
@@ -299,6 +298,18 @@ export function paste(tab, { whole, columns, starts }, { column, string, ending 
   return { tab: result, last: Math.max(column, at - 1) };
 }
 
+/**
+ * Pastes whole columns at one, such as something that was just played. A barline that they end with is
+ * left out if there is one there already. Returns the tab, with room to go on after
+ * them, and the last column pasted.
+ */
+export function pasteBars(tab, columns, column) {
+  const { tab: pasted, last } = paste(tab, { whole: true, columns, starts: [0] }, { column, string: 0 });
+  const twice = pasted.columns[last].bar && pasted.columns[last + 1]?.bar;
+  const result = twice ? splice(pasted, last, 1, []) : pasted;
+  return { tab: last === lineAt(result, last).to ? insertColumns(result, last + 1, 1, true) : result, last };
+}
+
 /** String names as written beside the strings in text, from string 1, which is written small. */
 export function stringNames(tab) {
   const { strings, flats } = tabInstrument(tab);
@@ -326,7 +337,7 @@ export function toText(tab) {
   const instrument = tabInstrument(tab);
   const names = stringNames(tab).map((name) => name.replace('♯', '#').replace('♭', 'b'));
   const margin = Math.max(...names.map((n) => n.length));
-  const { name } = instrument.tunings.find((t) => t.id === tab.tuning);
+  const { id: tuning, name, notes } = instrument.tunings.find((t) => t.id === tab.tuning);
   const lengths = tab.columns.flatMap((c) => (c.bar ? [c.bar.length] : [c.above.join('').length, ...c.cells.map((cell) => cellText(cell).length)]));
   const width = 1 + Math.max(2, ...lengths); // Of every column, so that they line up
   const blocks = lines(tab).map(({ from, to }, i) => {
@@ -340,7 +351,9 @@ export function toText(tab) {
     return [`Tab ${i + 1}`, ...(chords.length ? [`Chords: ${chords.join(' | ')}`] : []), ...written].join('\n');
   });
   const head = [
-    `Instrument: ${instrument.name}`, `Tuning: ${name}`, `Tempo: ${tab.bpm}`,
+    `Instrument: ${instrument.name}`, `Tuning: ${name}`,
+    ...(tuning.startsWith('own:') ? [`Notes: ${notes}`] : []), // For where the user's own is not known
+    `Tempo: ${tab.bpm}`,
     ...(tab.capo ? [`Capo: ${tab.capo}`] : []), ...(tab.signature ? [`Signature: ${tab.signature}`] : []),
     ...(tab.key ? [`Key: ${tab.key}`] : []),
     `Column width: ${width}`,
@@ -357,11 +370,10 @@ export function fromText(text) {
     return Number.isInteger(value) && value >= min && value <= max ? value : fallback;
   };
   const instrument = INSTRUMENTS.find((i) => i.name === field('Instrument'));
-  const same = (name) => name?.toLowerCase() === field('Tuning')?.toLowerCase();
-  const tuning = field('Tuning') && instrument?.tunings.find((t) => same(t.name) || same(t.was));
+  const tuning = learnTuning(instrument, field('Tuning'), field('Notes'));
   if (!tuning) throw new Error('Not a tab from this app');
 
-  const height = instrument.strings.length;
+  const height = instrument.count;
   const width = number('Column width', 3, 3, 20); // Older tabs do not say
   const STRING = /^([A-Ga-g][#b]? *)\|(-.*)-\|$/;
   const found = rows.flatMap((line, at) => {
@@ -400,10 +412,13 @@ export function fromText(text) {
     instrument: instrument.id,
     tuning: tuning.id,
     bpm: number('Tempo', DEFAULT_BPM, 30, 250),
-    capo: number('Capo', 0, 0, MAX_CAPO),
+    capo: number('Capo', 0, 0, instrument.fretRange[1]),
     signature: SIGNATURES.includes(signature) ? signature : '',
     key: findKey(field('Key'))?.id ?? '',
     columns,
     starts: starts.filter((start) => start === 0 || start < columns.length),
   };
 }
+
+/** What a tab is for, from its text, such as 'Guitar, Standard'. */
+export const readHead = (text) => /^Instrument: (.*)\r?\nTuning: (.*)/.exec(text)?.slice(1).join(', ') ?? '';

@@ -40,6 +40,7 @@ export class Fretboard {
   #strings = [];
   #marksLayer = null;
   #playedLayer = null;
+  #lit = null; // The string that is highlighted
   #marked = [];
   #played = null;
   #enabled = true;
@@ -61,12 +62,13 @@ export class Fretboard {
   /**
    * Draws a tuned instrument. Does nothing if it already looks like this.
    * reversed puts the lowest string at the top, and flipped puts the nut on the
-   * right.
+   * right. frets shows another number of them than before.
    */
-  show(instrument, skin, { reversed = false, flipped = false } = {}) {
+  show(instrument, skin, { reversed = false, flipped = false, frets = this.#fretLimit } = {}) {
     const known = findSkin(skin);
     if (instrument.key === this.#instrument?.key && known === this.#skin
-      && reversed === this.#reversed && flipped === this.#flipped) return;
+      && reversed === this.#reversed && flipped === this.#flipped && frets === this.#fretLimit) return;
+    this.#fretLimit = frets;
     this.#instrument = instrument;
     this.#skin = known;
     this.#reversed = reversed;
@@ -76,25 +78,36 @@ export class Fretboard {
     this.#draw();
     this.mark(this.#marked);
     this.sound(this.#played);
+    this.light(this.#lit);
   }
 
-  /** Marks a list of { string, fret }. Open strings are marked beside the nut. */
+  /** Marks a list of { string, fret }, and root and name if they matter. Open strings are marked beside the nut. */
   mark(places) {
     this.#marked = places;
     this.#rows.forEach((row, i) => {
-      row.classList.toggle('marked', places.some((p) => p.string === i && p.fret === this.#instrument.capo));
+      const open = places.find((p) => p.string === i && p.fret === this.#instrument.capo);
+      row.classList.toggle('marked', Boolean(open));
+      row.classList.toggle('root', Boolean(open?.root));
+      row.querySelector('.name').textContent = open?.name ?? noteName(this.#instrument.strings[i].midi + this.#instrument.capo, this.#instrument.flats);
     });
     this.#marksLayer.replaceChildren(...this.#drawMarks(places));
   }
 
-  /** Shows the place, a { string, fret }, that is sounding, or nothing for null. */
-  sound(place) {
+  /** Shows the place, a { string, fret }, that is sounding, or nothing for null. ringing has other strings that are. */
+  sound(place, ringing = []) {
     this.#played = place;
     this.#rows.forEach((row, i) => {
       row.classList.toggle('played', place?.string === i && place.fret === this.#instrument.capo);
     });
-    this.#strings.forEach((string, i) => string.classList.toggle('sounding', place?.string === i));
+    this.#strings.forEach((string, i) => string.classList.toggle('sounding', place?.string === i || ringing.includes(i)));
     this.#playedLayer.replaceChildren(...this.#drawMarks(place ? [place] : []));
+  }
+
+  /** Highlights a string and its name, or none for null. */
+  light(string) {
+    this.#lit = string;
+    this.#rows.forEach((row, i) => row.classList.toggle('lit', i === string));
+    this.#strings.forEach((one, i) => one.classList.toggle('lit', i === string));
   }
 
   /** Whether positions can be played. Marks are shown either way. */
@@ -231,13 +244,13 @@ export class Fretboard {
     const { strings, flats, capo } = this.#instrument;
     return places
       .filter(({ fret }) => fret > capo && fret <= this.#frets)
-      .map(({ string, fret }) => {
+      .map(({ string, fret, root, name }) => {
         const x = this.#place(this.#fingerX(fret));
         const y = this.#stringY(string);
         const r = Math.min(14, (this.#fretX(fret) - this.#fretX(fret - 1)) / 2 - 1);
         const label = svg('text', { x, y, 'font-size': r * 1.1, 'text-anchor': 'middle', 'dominant-baseline': 'central' });
-        label.textContent = noteName(strings[string].midi + fret, flats);
-        return svg('g', { class: 'mark' }, svg('circle', { cx: x, cy: y, r }), label);
+        label.textContent = name ?? noteName(strings[string].midi + fret, flats);
+        return svg('g', { class: root ? 'mark root' : 'mark' }, svg('circle', { cx: x, cy: y, r }), label);
       });
   }
 
@@ -328,6 +341,7 @@ export class Fretboard {
     const shadow = this.#skin.metal === 'dark' ? 0.18 : 0.35;
     const material = wound ? 'wound' : this.#instrument.material === 'nylon' ? 'nylon' : 'steel';
     const string = svg('g', {},
+      svg('rect', { class: 'glow', x: 0, width: LENGTH, y: y + gauge / 2 - 9, height: 18 }),
       bar({ y: y + gauge * 0.5 + 3, fill: '#000', 'fill-opacity': shadow }), // Shadow on the wood
       bar({ fill: this.#paint('string', material) }));
     if (wound) string.append(bar({ fill: `url(#${this.#id}-winding)` }));

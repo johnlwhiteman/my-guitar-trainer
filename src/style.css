@@ -3,6 +3,7 @@
 :root {
   --ink: #000;
   --paper: #fff;
+  --root-note: #c62828; /* The roots of chords */
 }
 
 /* Music symbols. See fonts/bravura-license.txt */
@@ -122,9 +123,16 @@ main { height: 100%; overflow: auto; scrollbar-gutter: stable; }
 .message { margin-top: 12px; font-size: 22px; min-height: 1.4em; text-align: center; max-width: 34em; }
 .message.problem { font-size: 16px; }
 .detail { min-height: 1.4em; font-variant-numeric: tabular-nums; }
-.device { margin-top: 12px; border-color: transparent; padding: 4px 10px; font-size: 14px; max-width: 100%; }
+.input-bar { max-width: 100%; display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.device { min-width: 0; border-color: transparent; padding: 4px 10px; font-size: 14px; max-width: 100%; }
 
 #tuner-level, #ear-level { margin-top: 6px; }
+.mute { flex: none; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 8px; border-radius: 15px; font-size: 14px; }
+.mute svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.mute:not([aria-pressed="true"]) .slash { display: none; }
+.mute[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+#tap-stage { position: relative; }
+#tap-mute { position: absolute; right: 10px; top: 10px; background: var(--paper); color: var(--ink); }
 .device.link { text-decoration: underline; }
 
 /* Fretboard */
@@ -210,7 +218,7 @@ dialog::backdrop { background: var(--paper); }
 #question input { width: 100%; height: 38px; margin-top: 16px; padding: 0 12px; border: 1px solid var(--ink); border-radius: 8px; background: var(--paper); text-align: center; user-select: text; }
 #question-answers { display: flex; justify-content: center; gap: 10px; margin-top: 22px; }
 #question button { min-width: 96px; height: 36px; padding: 0 18px; border-radius: 18px; background: var(--paper); color: var(--ink); }
-#question button:first-child { font-weight: 600; box-shadow: inset 0 0 0 1px var(--ink); }
+#question button[type="submit"] { font-weight: 600; box-shadow: inset 0 0 0 1px var(--ink); }
 #question button:hover { box-shadow: inset 0 0 0 2px var(--ink); }
 h2 { font-size: 24px; font-weight: 400; }
 .pages { margin: 14px 0 20px; }
@@ -290,56 +298,63 @@ input[type="range"] { accent-color: var(--ink); }
 #view-tabs { padding: 0 16px 16px; }
 /* These stay in reach when a long tab is scrolled */
 .tab-tools { --round: 6px; position: sticky; top: 0; z-index: 3; align-self: stretch; container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 6px 0 4px; background: var(--paper); }
-.tab-row { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.tab-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px 12px; }
 #tab-list { min-width: 260px; }
 #tab-files button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
 #tab-converting button { height: 28px; padding: 0 16px; border-radius: 14px; }
 #tab-converting button:disabled { box-shadow: none; opacity: 0.35; }
-#tab-files { padding-left: 12px; border-left: 1px solid var(--ink); }
+:is(#tab-files, #song-files) { padding-left: 12px; border-left: 1px solid var(--ink); }
 /* What the tab is set to: one box, each part with a small caption over its value */
-#tab-setup { flex: 0 1 auto; min-width: 0; height: 40px; display: flex; border: 1px solid var(--ink); border-radius: 9px; }
-#tab-setup label { position: relative; flex: none; display: flex; }
-#tab-setup label + label, #tab-setup button + label { border-left: 1px solid var(--ink); }
-#tab-setup label:has(#tab-tuning) { flex: 0 1 auto; min-width: 90px; }
-#tab-setup span { position: absolute; top: 4px; left: 10px; font-size: 11px; line-height: 13px; pointer-events: none; }
-#tab-setup :is(select, input) { height: 100%; margin: 0; padding: 15px 10px 0; border: 0; border-radius: 8px; background: none; font-size: 15px; appearance: none; }
-#tab-setup :is(select, input, button):focus-visible { outline-offset: -3px; }
-#tab-setup select { padding-right: 24px; text-overflow: ellipsis; }
+.setup { flex: 0 1 auto; min-width: 0; height: 40px; display: flex; border: 1px solid var(--ink); border-radius: 9px; }
+.setup label { position: relative; flex: none; display: flex; }
+.setup > :not(:first-child):not(button) { border-left: 1px solid var(--ink); }
+.setup label:is(:has(#tab-tuning), .wide) { flex: 0 1 auto; min-width: 90px; }
+.setup span { position: absolute; top: 4px; left: 10px; font-size: 11px; line-height: 13px; pointer-events: none; }
+.setup :is(select, input) { height: 100%; margin: 0; padding: 15px 10px 0; border: 0; border-radius: 8px; background: none; font-size: 15px; appearance: none; }
+.setup :is(select, input, button):focus-visible { outline-offset: -3px; }
+.setup select { padding-right: 24px; text-overflow: ellipsis; }
 .choice::after { content: ''; position: absolute; right: 10px; bottom: 9px; border: 4px solid transparent; border-top: 5px solid; border-bottom: 0; pointer-events: none; }
-#tab-setup label:hover { box-shadow: inset 0 -2px 0 var(--ink); }
+.setup label:hover { box-shadow: inset 0 -2px 0 var(--ink); }
 #tab-tuning { width: 100%; min-width: 0; }
-#tab-capo { width: 50px; appearance: textfield; }
-#tab-capo::-webkit-inner-spin-button { appearance: none; }
 #tab-key { width: 76px; }
 #tab-signature { width: 72px; }
-#tab-setup button { width: 30px; height: 30px; margin: auto 4px auto 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--round); }
-#tab-setup button:enabled:hover { box-shadow: inset 0 0 0 1px var(--ink); }
-#tab-setup button:disabled { box-shadow: none; opacity: 0.3; }
-#tab-setup svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-#tab-zooming { flex: none; height: 40px; border: 1px solid var(--ink); border-radius: 9px; overflow: hidden; }
-#tab-zooming button { width: 28px; height: 100%; padding: 0; border: 0; font-size: 18px; }
-#tab-zooming label { position: relative; height: 100%; border: solid var(--ink); border-width: 0 1px; }
-#tab-zooming span { position: absolute; top: 4px; left: 0; right: 0; font-size: 11px; line-height: 13px; text-align: center; pointer-events: none; }
-#tab-zooming input { width: 50px; height: 100%; margin: 0; padding: 15px 0 0; border: 0; background: none; font-size: 15px; text-align: center; }
-#tab-zooming :focus-visible { outline-offset: -3px; }
+.setup > button { width: 30px; height: 30px; margin: auto 4px auto 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--round); }
+.setup > button:enabled:hover { box-shadow: inset 0 0 0 1px var(--ink); }
+.setup > button:disabled { box-shadow: none; opacity: 0.3; }
+.setup svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+/* A small caption over a number with a button at either side, or over the buttons alone */
+.steps { position: relative; flex: none; min-width: 84px; display: flex; }
+.steps span { left: 0; right: 0; text-align: center; }
+.steps button { flex: 1; min-width: 26px; padding: 13px 0 0; border: 0; border-radius: 8px; font-size: 18px; line-height: 1; }
+.steps button:hover { box-shadow: inset 0 -2px 0 var(--ink); }
+.steps button:active { background: none; color: var(--ink); }
+.steps button:disabled { box-shadow: none; opacity: 0.35; }
+.steps button:focus-visible { outline-offset: -3px; }
+.setup .steps input { width: 32px; padding: 15px 0 0; text-align: center; appearance: textfield; }
+.setup .steps input::-webkit-inner-spin-button { appearance: none; }
 /* The tab's name over the tab, in the middle until it needs the room, with what always stays beside it */
 .tab-heading { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(max-content, 1fr); column-gap: 12px; align-items: start; }
-.tab-tools:not(.folded) .tab-heading { padding-top: 6px; border-top: 1px solid var(--ink); }
+.tab-row:not([hidden]) ~ .tab-heading:not(.in-row ~ *) { border-top: 1px solid var(--ink); }
+.tab-heading { padding-top: 6px; }
 /* It looks like a heading until the pointer is on it */
-#tab-name { grid-column: 2; field-sizing: content; min-width: 160px; max-width: 100%; margin: 0; padding: 1px 12px; border: 1px solid transparent; border-radius: 8px; background: var(--paper); color: inherit; font-family: inherit; font-size: 22px; font-weight: 600; line-height: 28px; text-align: center; overflow-wrap: anywhere; overflow: hidden; resize: none; user-select: text; }
-#tab-name:is(:hover, :focus) { border-color: var(--ink); }
-#tab-name:focus-visible { outline: 1px solid var(--ink); outline-offset: 0; }
-#tab-name::placeholder { color: rgb(0 0 0 / 45%); font-weight: 400; }
-#tab-name:focus::placeholder { color: transparent; }
+:is(#tab-name, .tab-title) { grid-column: 2; field-sizing: content; min-width: 160px; max-width: 100%; margin: 0; padding: 1px 12px; border: 1px solid transparent; border-radius: 8px; background: var(--paper); color: inherit; font-family: inherit; font-size: 22px; font-weight: 600; line-height: 28px; text-align: center; overflow-wrap: anywhere; overflow: hidden; resize: none; user-select: text; }
+:is(#tab-name, .tab-title):is(:hover, :focus) { border-color: var(--ink); }
+:is(#tab-name, .tab-title):focus-visible { outline: 1px solid var(--ink); outline-offset: 0; }
+:is(#tab-name, .tab-title)::placeholder { color: rgb(0 0 0 / 45%); font-weight: 400; }
+:is(#tab-name, .tab-title):focus::placeholder { color: transparent; }
+/* What there is to say about it goes on the left */
+.tab-heading > :first-child:not(:is(#tab-name, .tab-title)) { grid-column: 1; align-self: center; font-size: 14px; }
 /* What drops down from an icon */
-:is(#tab-open, #tab-export) { grid-auto-flow: column; gap: 4px; }
-#tab-export::after, #tab-open::after { content: ''; border: 4px solid transparent; border-top: 5px solid; border-bottom: 0; }
-#tab-open:disabled::after { opacity: 0.3; }
+.drops { grid-auto-flow: column; gap: 4px; }
+.drops::after { content: ''; border: 4px solid transparent; border-top: 5px solid; border-bottom: 0; }
+.drops:disabled::after { opacity: 0.3; }
 .drop { position-area: bottom span-right; margin: 4px 0 0; max-width: 420px; max-height: 60vh; overflow: auto; padding: 6px; border: 1px solid var(--ink); border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: 0 8px 28px rgb(0 0 0 / 18%); }
 .drop button { width: 100%; display: flex; align-items: baseline; justify-content: space-between; gap: 24px; padding: 7px 10px; border: 0; border-radius: 6px; text-align: left; }
 .drop button:enabled:hover, .drop button:focus-visible { box-shadow: inset 0 0 0 1px var(--ink); outline: 0; }
 .drop span { min-width: 0; overflow-wrap: anywhere; }
 .drop small { flex: none; font-size: 12px; }
+.transcribed { display: inline-block; margin-left: 6px; }
+.transcribed svg { width: 14px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .drop button:disabled { box-shadow: none; color: rgb(0 0 0 / 45%); }
 #tab-bars { width: 330px; padding: 14px 16px 16px; }
 #tab-bars h3 { margin-bottom: 8px; font-size: 16px; font-weight: 600; }
@@ -347,10 +362,11 @@ input[type="range"] { accent-color: var(--ink); }
 #tab-bars :is(input, select) { width: 86px; height: 32px; padding: 0 8px; border: 1px solid var(--ink); border-radius: 6px; background: var(--paper); }
 #tab-bars input[type="checkbox"] { width: 18px; height: 18px; margin: 4px 0; accent-color: var(--ink); }
 #tab-bars label:has(:disabled) { color: rgb(0 0 0 / 45%); }
-#tab-menu { min-width: 180px; max-height: none; }
-#tab-menu button { padding: 5px 10px; }
-#tab-menu [aria-checked="true"]::after { content: '✓'; }
-#tab-menu hr { margin: 5px 4px; border: 0; border-top: 1px solid var(--ink); }
+.menu { min-width: 180px; max-height: none; }
+.menu button { padding: 5px 10px 5px 18px; font-size: 14px; }
+.menu h3 { padding: 4px 10px 5px; font-size: 18px; font-weight: 600; }
+.menu [aria-checked="true"]::after { content: '✓'; }
+.menu hr { margin: 5px 4px; border: 0; border-top: 1px solid var(--ink); }
 #tab-bars button { display: block; margin-top: 14px; background: var(--ink); text-align: center; }
 /* These stay when the rest is hidden */
 .tab-corner { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 8px; }
@@ -358,8 +374,8 @@ input[type="range"] { accent-color: var(--ink); }
 .tab-corner [data-command] { width: 32px; padding: 0; justify-content: center; }
 .tab-corner [data-command] svg { height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; }
 .tab-corner svg { height: 15px; fill: currentColor; }
-#tab-tools svg { height: 16px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; transition: transform 150ms; }
-#tab-tools[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.fold svg { height: 16px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; transition: transform 150ms; }
+.fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .tab-corner button:active { background: var(--paper); color: var(--ink); }
 /* Icons side by side, with a line between one group and the next */
 .tab-icons { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 0; }
@@ -389,6 +405,9 @@ input[type="range"] { accent-color: var(--ink); }
 .segments { width: 100%; padding: 4px 16px; touch-action: none; }
 .sheet { --row: 24px; font-family: var(--font-name), sans-serif; display: grid; justify-items: start; gap: 6px; }
 .tab-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 28px; font-size: 15px; }
+.tab-head .line-end { flex-basis: 100%; height: 0; }
+#song-info { padding-bottom: 12px; }
+#song-info:empty { display: none; }
 .tab-head b { font: 20px/1 Bravura; margin-right: 3px; }
 .segments:focus-visible { outline: none; }
 .tab-line { position: relative; display: grid; }
@@ -507,6 +526,8 @@ input[type="range"] { accent-color: var(--ink); }
 .rise { display: grid; gap: 10px; justify-items: start; padding-top: 14px; border-top: 1px solid var(--ink); }
 .rise > button { height: 30px; padding: 0 16px; border-radius: 15px; }
 .rise fieldset { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 0; border: 0; }
+/* The pause before it starts */
+.wait { display: flex; align-items: center; justify-content: flex-start; gap: 10px; }
 .with-face { grid-template-columns: 168px minmax(0, 1fr); gap: 20px; align-items: center; }
 .small-face svg { display: block; width: 100%; }
 .small-face.off { opacity: 0.35; }
@@ -529,37 +550,45 @@ input[type="range"] { accent-color: var(--ink); }
 .rise :disabled button { border-style: dashed; box-shadow: none; color: rgb(0 0 0 / 45%); }
 
 /* Ear training */
-.heard {
-  width: 320px;
-  height: 160px;
-  border: 1px solid var(--ink);
-  display: grid;
-  place-items: center;
-  font-size: 72px;
-  line-height: 1;
-  white-space: nowrap;
-}
-.notes { margin-top: 24px; display: flex; flex-wrap: wrap; justify-content: center; border: solid var(--ink); border-width: 1px 0 1px 1px; }
-.notes button { min-width: 72px; padding: 12px 8px; border-width: 0 1px 0 0; }
-.notes button:disabled { box-shadow: none; }
-.notes .current, .notes .current:active { background: var(--ink); color: var(--paper); }
-.stats { width: 100%; max-width: 960px; display: grid; justify-items: center; gap: 16px; font-variant-numeric: tabular-nums; }
-.stats:not(:empty) { margin-top: 24px; }
-.stats table { border-collapse: collapse; text-align: center; }
-.stats th, .stats td { padding: 5px 12px; border-bottom: 1px solid var(--ink); font-weight: 400; }
-.stats tbody th { padding-left: 0; text-align: left; }
-.stats table:last-child { font-size: 13px; }
-.stats table:last-child :is(th, td) { padding: 5px 6px; }
-.graphs { width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px 24px; }
-.graphs:empty { display: none; }
-.graphs figure { flex: 0 1 440px; min-width: 320px; }
-.graphs figcaption { text-align: center; }
-.graphs svg { display: block; width: 100%; }
-.graphs text { font-size: 13px; fill: var(--ink); }
-.graphs .axis { stroke: var(--ink); }
-.graphs .grid { stroke: var(--ink); stroke-dasharray: 1 5; }
-.graphs .line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
-.graphs circle { fill: var(--ink); stroke: var(--paper); stroke-width: 2; }
+.ear-answers { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin: 28px 0 20px; }
+.ear-answers button { width: 180px; height: 150px; display: grid; place-content: center; justify-items: center; gap: 10px; border-radius: 16px; font-size: 24px; }
+.ear-answers button:disabled { box-shadow: none; opacity: 0.45; }
+.ear-answers button.answer, .ear-answers button.answer:active { opacity: 1; background: var(--ink); color: var(--paper); }
+.ear-answers svg { width: 48px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Without pictures */
+.ear-answers.words { max-width: 860px; gap: 12px; margin-bottom: 24px; }
+.ear-answers.words button { width: 200px; height: 64px; font-size: 19px; }
+.ear-more { display: flex; align-items: center; gap: 12px; }
+.ear-more .search { width: 260px; }
+#ear-score { min-height: 1.4em; margin-top: 16px; font-size: 18px; font-variant-numeric: tabular-nums; }
+
+/* Live Transcriber */
+#transcriber { --round: 6px; width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; }
+#transcriber [hidden] { display: none; }
+#transcriber-bpm { width: 52px; appearance: textfield; }
+#transcriber-bpm::-webkit-inner-spin-button { appearance: none; }
+.transcriber-listening { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 14px; }
+#transcriber-record { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 12px; }
+#transcriber-record svg { width: 16px; fill: currentColor; }
+#transcriber-title { grid-column: 2; font-size: 22px; font-weight: 600; text-align: center; }
+.tab-corner button.primary { background: var(--ink); color: var(--paper); }
+.tab-corner button:disabled { box-shadow: none; opacity: 0.35; }
+.setup > :nth-child(1 of :not([hidden])) { border-left: 0; }
+#transcriber .input-bar { justify-content: center; margin-top: 4px; }
+#transcriber-level { justify-content: center; margin: 4px 0 10px; }
+#transcriber-hear { width: auto; height: 34px; margin-left: 8px; padding: 0 16px; border-radius: 17px; }
+#transcriber-board { flex: none; margin: 0 0 4px; }
+#transcriber-sheet { flex: 1; min-height: 0; overflow: auto; padding: 8px 24px 24px; outline-offset: -2px; }
+.picture-line { width: max-content; padding: 8px 0; }
+.picture-line .score { display: block; margin-top: 2px; }
+.chord-tab .chord-name { font-size: 15px; text-anchor: start; }
+.chord-tab .digits { font: 32px Bravura; }
+.now { fill: rgb(0 0 0 / 16%); }
+.chord-tab .place { fill: none; stroke: var(--ink); stroke-width: 2; }
+#transcriber-box { width: calc(100% - 40px); height: calc(100% - 40px); max-width: none; max-height: none; padding: 16px 24px 0; border-radius: 14px; overflow: hidden; box-shadow: 0 12px 40px rgb(0 0 0 / 22%); }
+#transcriber-box::backdrop { background: rgb(255 255 255 / 60%); }
+.tab-corner #tab-listen { width: 32px; padding: 0; justify-content: center; }
+.tab-corner #tab-listen svg { height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
 /* Pages, as they are printed and as they are shown before that */
 .leaf { width: var(--wide); height: var(--high); padding: 48px; background: var(--paper); }
@@ -611,44 +640,209 @@ input[type="range"] { accent-color: var(--ink); }
 .example .label { font: 14px Bahnschrift, "Segoe UI", system-ui, sans-serif; stroke: none; }
 .example .start { text-anchor: start; }
 
-/* Chord Editor. The colours of the dots tell the roots from the other notes */
-#view-chords { --root-note: #c62828; --other-note: #1565c0; padding: 14px 24px 0; height: 100%; min-height: 0; }
-.chord-bar { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-bottom: 12px; border-bottom: 1px solid var(--ink); }
-#chord-search { width: 260px; height: 38px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 19px; background: var(--paper); font-size: 17px; user-select: text; }
-#chord-roots { display: flex; flex-wrap: wrap; gap: 3px; }
-#chord-roots button { min-width: 36px; height: 34px; padding: 0 6px; border: 1px solid transparent; border-radius: 8px; }
-#chord-roots button:hover { border-color: var(--ink); box-shadow: none; }
-#chord-roots button[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); font-weight: 600; }
-.chord-bar .device { margin: 0 0 0 auto; }
-.chord-parts { width: 100%; flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr); }
-#chord-list { overflow: auto; padding: 8px 8px 16px 0; border-right: 1px solid var(--ink); display: grid; align-content: start; gap: 2px; }
-#chord-list button { padding: 6px 10px; border: 1px solid transparent; border-radius: 7px; text-align: left; }
-#chord-list button:hover { border-color: var(--ink); box-shadow: none; }
-#chord-list button:active, #chord-roots button:active { background: var(--paper); color: var(--ink); }
-#chord-list button[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
-#chord-list b { display: block; font-size: 17px; font-weight: 600; line-height: 1.25; }
-#chord-list small { font-size: 12px; }
-.chord-shown { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); }
-.chord-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 12px 8px 10px 22px; }
-.chord-head h2 { font-size: 30px; font-weight: 600; line-height: 1.1; }
-.chord-head button { height: 34px; margin-left: auto; padding: 0 18px; border-radius: 17px; }
-.chord-key { display: flex; gap: 14px; font-size: 14px; }
-.chord-key span::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 50%; background: var(--other-note); }
-.chord-key span:first-child::before { background: var(--root-note); }
-#chord-ways { overflow: auto; padding: 4px 8px 24px 22px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); align-content: start; gap: 12px; }
-#chord-ways button { display: grid; justify-items: center; padding: 8px 4px 6px; border-radius: 12px; border-color: rgb(0 0 0 / 25%); }
-#chord-ways button:hover { border-color: var(--ink); box-shadow: none; }
-#chord-ways button:active { background: var(--paper); color: var(--ink); }
-#chord-ways button.now { border-color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+/* Chord Editor and Tuning Editor. Roots are red, and other notes black */
+.view:is(#view-chords, #view-tunings, #view-transcriber, #view-songs) { padding: 0 16px; height: 100%; min-height: 0; }
+.round { height: 34px; padding: 0 18px; border-radius: 17px; }
+:is(.round, #maker-save, #maker-play):disabled { box-shadow: none; opacity: 0.35; }
+/* What there is on the left, and the one chosen beside it */
+.editor { width: 100%; flex: 1; min-height: 0; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--ink); display: grid; grid-template-columns: 250px minmax(0, 1fr); }
+#view-tunings .editor { grid-template-columns: 296px minmax(0, 1fr); }
+.editor-side { min-height: 0; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--ink); }
+.editor-side > :not(.picks) { margin-right: 14px; }
+.editor-side .setup { flex: none; }
+.editor-side .setup .wide { flex: 1; }
+.editor-side .setup .wide select { width: 100%; }
+.search { flex: none; height: 38px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 19px; background: var(--paper); font-size: 16px; user-select: text; }
+.editor-main { min-height: 0; overflow: auto; padding-left: 20px; }
+.picks { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 16px 0; display: grid; align-content: start; gap: 1px; }
+/* Groups, and groups inside those, are larger than what is in them */
+.picks h3 { margin: 18px 0 4px 4px; font-size: 20px; font-weight: 700; }
+.picks h3:first-child { margin-top: 2px; }
+.picks h4 { margin: 10px 0 2px 9px; font-size: 17px; font-weight: 600; }
+.picks h3 + h4 { margin-top: 2px; }
+.picks button { margin-left: 14px; }
+.picks button { min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 4px 9px; border: 1px solid transparent; border-radius: 7px; text-align: left; }
+.picks button:hover { border-color: var(--ink); box-shadow: none; }
+.picks button:active { background: var(--paper); color: var(--ink); }
+.picks button[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.picks { font-size: 15px; }
+.picks span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tuning-list button { display: block; }
+#chord-list button { display: grid; grid-template-columns: 74px minmax(0, 1fr); }
+.chord-tab { overflow: visible; }
+.chord-tab path { stroke: var(--ink); }
+.chord-tab text { font-size: 14px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.chord-tab .plucked { font: italic 700 17px Georgia, 'Times New Roman', serif; }
+.chord-tab .clef { font-size: 16px; }
+.chord-tab .repeat { fill: var(--ink); }
+.chord-tab .gap { fill: var(--paper); }
+#chord-ways { padding: 2px 2px 16px 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); align-content: start; gap: 10px; }
+.way { position: relative; border: 1px solid rgb(0 0 0 / 25%); border-radius: 12px; }
+.way:is(:hover, :focus-within) { border-color: var(--ink); }
+.way:has(.way-pick[aria-pressed="true"]) { outline: 3px solid var(--ink); outline-offset: -2px; }
+.way-pick { width: 100%; display: grid; justify-items: center; padding: 6px 2px 4px; border: 0; border-radius: 12px; }
+.way-pick:is(:hover, :active) { background: none; color: var(--ink); box-shadow: none; }
+.way-tools { position: absolute; right: 4px; top: 4px; display: flex; opacity: 0; pointer-events: none; }
+.way:is(:hover, :focus-within) .way-tools { opacity: 1; }
+.way-tools button { pointer-events: auto; }
+.way-tools button { width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 7px; background: var(--paper); }
+.way-tools button:active { color: var(--ink); }
+.way-tools svg { width: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .shape { width: 100%; max-width: 170px; }
 .shape .line { stroke: var(--ink); }
 .shape .nut { stroke: var(--ink); stroke-width: 4; }
 .shape text { font-size: 12px; text-anchor: middle; dominant-baseline: central; fill: var(--ink); }
-.shape :is(circle, rect) { fill: var(--other-note); }
-.shape .root { fill: var(--root-note); }
-.shape .open { fill: var(--paper); stroke: var(--other-note); stroke-width: 2.5; }
+.shape :is(circle, rect) { fill: var(--ink); }
+.shape :is(.dot, .note-name).root { fill: var(--root-note); }
+.shape .open { fill: var(--paper); stroke: var(--ink); stroke-width: 2.5; }
 .shape .open.root { stroke: var(--root-note); }
-.shape .barre { opacity: 0.35; }
+.shape .barre { opacity: 0.25; }
 .shape .finger-number { fill: #fff; font-weight: 700; }
 .shape .place { text-anchor: end; }
-.chord-none { padding: 24px; }
+.chord-none { grid-column: 1 / -1; padding: 24px 0; }
+
+/* Songs */
+#view-songs .editor { grid-template-columns: 214px minmax(0, 1fr); }
+#view-songs .editor-side label:has(select) { flex: 1; }
+#song-list button { display: block; }
+/* Adding a song */
+#song-details { padding: 22px 28px 16px; border-radius: 14px; box-shadow: 0 12px 40px rgb(0 0 0 / 22%); }
+#song-details::backdrop { background: rgb(255 255 255 / 60%); }
+#song-details h3 { margin: 16px 0 4px; font-size: 18px; font-weight: 600; }
+.details-fields { margin-top: 12px; }
+.details-fields :is(input, textarea, select) { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--ink); border-radius: 8px; background: var(--paper); color: inherit; font: inherit; user-select: text; }
+.details-fields textarea { resize: vertical; }
+.details-fields .field:has(textarea) { align-items: start; margin-top: 16px; }
+#details-message { margin: 6px 0 0 136px; font-size: 14px; }
+#details-save:disabled { opacity: 0.35; }
+#song-sheet { padding-bottom: 24px; }
+#song-sheet:focus-visible { outline: 0; }
+:is(#song-chords, .song-shapes) { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-bottom: 10px; }
+:is(#song-chords, .song-shapes) figure { width: 112px; margin: 0; text-align: center; font-weight: 600; }
+#song-lines { touch-action: none; }
+#song-lines .picture-line { position: relative; }
+/* These lie over the tab, the score and the words together */
+.chosen-columns, .played-column { position: absolute; top: 4px; bottom: 4px; border-radius: 5px; pointer-events: none; }
+.chosen-columns { border: 2px solid var(--ink); background: rgb(0 0 0 / 7%); }
+.played-column { background: rgb(0 0 0 / 18%); }
+.picture-line .words { display: block; margin-top: 2px; }
+.chord-tab .sung { font: 15px Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif; text-anchor: start; dominant-baseline: auto; }
+/* Light, as there are many */
+.picture-line .plucked { font-weight: 400; font-size: 16px; }
+.chord-tab .chord-place { fill: transparent; cursor: pointer; }
+.chord-tab .chord-place:hover { stroke: var(--ink); }
+.tiny path { fill: none; stroke: var(--ink); }
+.tiny circle { fill: var(--ink); stroke: none; }
+.tiny .hollow { fill: var(--paper); stroke: var(--ink); stroke-width: 0.9; }
+.tiny-fret { font-size: 8px; text-anchor: middle; dominant-baseline: central; }
+.tiny-chord { align-self: end; justify-self: start; margin-left: calc(var(--column) / 2 - 13px); line-height: 0; pointer-events: none; }
+.tiny-chord svg { overflow: visible; }
+.sheet > .song-shapes { justify-content: flex-start; font-family: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif; }
+#song-chords figure { padding: 4px 0; border: 1px solid transparent; border-radius: 10px; cursor: pointer; }
+#song-chords figure:hover { border-color: var(--ink); }
+#song-chords:empty { display: none; }
+#song-card { position: fixed; z-index: 5; width: 132px; padding: 8px 6px 4px; border: 1px solid var(--ink); border-radius: 10px; background: var(--paper); box-shadow: 0 8px 28px rgb(0 0 0 / 18%); text-align: center; pointer-events: none; }
+#song-ways { position: fixed; position-area: none; right: auto; bottom: auto; margin: 0; max-width: 560px; grid-template-columns: repeat(4, 128px); gap: 6px; }
+#song-ways:popover-open { display: grid; }
+#song-ways button { padding: 4px; justify-content: center; }
+#song-ways button[aria-pressed="true"] { box-shadow: inset 0 0 0 2.5px var(--ink); }
+.chord-tab .stroked { font: 400 30px Bravura; text-anchor: middle; dominant-baseline: auto; }
+#song-verses { display: flex; flex-wrap: wrap; gap: 20px 40px; padding-top: 16px; }
+.verse { white-space: pre-line; font-size: 15px; line-height: 1.5; }
+.leaf .song-sheet { padding: 0; }
+.leaf .song-verses { padding-top: 14px; columns: 2; }
+.leaf .verse { padding-bottom: 14px; break-inside: avoid; }
+.leaf .song-sheet .tab-head { padding-bottom: 12px; }
+.leaf .picture-line { padding: 6px 0; }
+/* The player in one row of an editor: keys, time, speed, and a box with the rest */
+.transport.in-row { width: 100%; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 14px; padding: 5px 0; border: solid var(--ink); border-width: 1px 0; }
+.in-row .screen { display: flex; gap: 12px; padding: 0; border: 0; }
+.in-row .screen > span { font-size: 15px; white-space: nowrap; }
+.in-row:not(.rising) .screen [data-part="speed"] { display: none; }
+.in-row .keys { gap: 6px; }
+.in-row .keys > button { width: 32px; height: 32px; }
+.in-row .keys > button[data-part="play"] { width: 38px; height: 38px; }
+.in-row .keys svg { width: 14px; }
+.in-row .keys [data-part="play"] svg { width: 18px; }
+.in-row .keys .drawn { width: 18px; }
+.in-row .keys .stepper { margin-left: 12px; }
+.in-row .stepper label { font-size: 15px; }
+.in-row .keys .stepper :is(button, input) { height: 32px; }
+.in-row .keys .stepper button { width: 28px; }
+.in-row .keys .stepper input { width: 44px; font-size: 16px; }
+.in-row .keys > .hear { width: auto; padding: 0 13px; border-radius: 16px; font-size: 15px; }
+.stepper + .hear { margin-left: 12px; }
+.row-end { justify-self: end; }
+.row-end:has(.song-stage) { width: 100%; }
+/* The small fretboard and the cat beside the player of the songs */
+.song-stage { min-height: 66px; display: flex; align-items: center; justify-content: end; gap: 10px; }
+.small-neck { --label: 14px; flex: 1; max-width: 380px; margin: 0; pointer-events: none; }
+.small-neck .name { --size: 7px; margin-left: 1px; border-width: 1px; font-size: 0; }
+.small-neck.flipped .name { margin: 0 1px 0 0; }
+.small-neck .lead { left: 8px; width: 6px; }
+.small-neck.flipped .lead { left: auto; right: 8px; }
+.small-neck .rows { bottom: 12px; }
+.small-neck .numbers { height: 12px; font-size: 9px; }
+.small-neck .numbers span { top: 0; line-height: 12px; }
+.small-neck .mark text { display: none; }
+.small-cat { flex: none; height: 66px; }
+.small-cat svg { height: 100%; }
+.in-row .keys .gear svg { flex: none; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.in-row .keys > .drops { display: flex; align-items: center; gap: 7px; }
+.row-end .round { height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 14px; border-radius: 16px; font-size: 15px; }
+.in-row .keys .gear { width: 32px; padding: 0; justify-content: center; }
+.player-options { position-area: bottom span-left; width: 712px; max-width: calc(100vw - 32px); max-height: 80vh; padding: 0 18px 16px; }
+.player-options .rise { padding-top: 14px; }
+.player-options .rise:first-child { border-top: 0; }
+.player-options .rise + .rise { margin-top: 14px; }
+.player-options button { width: auto; display: block; border: 1px solid var(--ink); text-align: center; }
+.player-options .stepper button { width: 26px; padding: 0; border-radius: 0; }
+.player-options .beat { width: 26px; padding: 0; border-radius: 50%; }
+.player-options .rise > button { padding: 0 16px; border-radius: 15px; }
+
+/* Making a chord */
+#chord-maker { width: min(660px, calc(100% - 48px)); padding: 22px 28px 18px; }
+#chord-maker h2 { margin-bottom: 12px; }
+.maker-parts { display: flex; flex-wrap: wrap; gap: 28px; }
+#maker-board { display: grid; grid-template-columns: 50px repeat(var(--strings), 44px); }
+#maker-board > span { height: 30px; display: grid; place-items: center; font-size: 14px; }
+#maker-board > span.root { color: var(--root-note); font-weight: 700; }
+#maker-board button { padding: 0; border: 0; border-radius: 0; }
+#maker-board button:active { background: none; color: var(--ink); }
+#maker-board .maker-top { height: 34px; font-size: 18px; }
+#maker-board .maker-top.root { color: var(--root-note); font-weight: 700; }
+#maker-board .maker-cell { position: relative; height: 42px; border-bottom: 1px solid var(--ink); background: linear-gradient(var(--ink), var(--ink)) center / 1px 100% no-repeat; display: grid; place-items: center; }
+#maker-board .maker-cell.nut { border-top: 5px solid var(--ink); height: 47px; }
+#maker-board .maker-cell:hover { box-shadow: none; }
+#maker-board .maker-cell:not([aria-pressed="true"]):hover::after { content: ''; width: 28px; height: 28px; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); }
+.maker-cell b { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--ink); color: #fff; font-size: 16px; }
+.maker-cell b.root { background: var(--root-note); }
+#maker-board .maker-finger { height: 30px; margin: 5px 6px 0; border: 1px solid var(--ink); border-radius: 6px; }
+#maker-board .maker-finger:disabled { visibility: hidden; }
+.maker-side { flex: 1; min-width: 200px; display: grid; align-content: start; gap: 14px; }
+.maker-side > label { display: grid; gap: 4px; }
+.maker-side :is(input[type="text"], select) { width: 100%; height: 38px; padding: 0 10px; border: 1px solid var(--ink); background: var(--paper); user-select: text; }
+.maker-side .stepper label { margin-right: auto; }
+
+/* Tuning Editor */
+#tuning-shown { padding-bottom: 18px; }
+#tuning-strings { display: grid; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); gap: 8px; }
+.tuning-string { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) 34px; border: 1px solid var(--ink); border-radius: 12px; overflow: hidden; }
+.tuning-string > span { position: absolute; top: 5px; left: 10px; font-size: 12px; pointer-events: none; }
+.tuning-string button { height: 70px; padding: 0; border: 0; font-size: 20px; }
+.tuning-string .tuning-note { font-size: 32px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.tuning-note sub { margin-left: 1px; font-size: 14px; font-weight: 400; }
+.tuning-string button:enabled:hover { box-shadow: inset 0 0 0 2px var(--ink); }
+.tuning-string button:not(.tuning-note):active { background: none; color: var(--ink); }
+.tuning-string button:disabled { box-shadow: none; opacity: 0.3; }
+.tuning-string select { grid-column: 1 / -1; min-width: 0; height: 30px; padding: 0 6px; border: 0; border-top: 1px solid var(--ink); border-radius: 0; background: var(--paper); font-size: 14px; }
+.tuning-string :focus-visible { outline-offset: -3px; }
+#tuning-board { margin: 14px 0 0 -8px; }
+#tuning-bar .round { height: 40px; display: flex; align-items: center; gap: 8px; }
+#tuning-bar .round svg { width: 14px; fill: currentColor; }
+/* The string that the pointer is on, on its own and on the fretboard */
+.tuning-string.lit { outline: 2px solid var(--ink); outline-offset: -1px; }
+.tuning-string.lit .tuning-note { background: var(--ink); color: var(--paper); box-shadow: none; }
+.glow { fill: #ffd54a; opacity: 0; }
+.lit .glow { opacity: 0.85; }
+.row.lit .name { background: var(--ink); color: var(--paper); }

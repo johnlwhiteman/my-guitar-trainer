@@ -4,7 +4,7 @@
 import { findInstrument } from './instruments.js';
 import { keyName, readKey } from './key.js';
 import { beatMarks } from './tab-time.js';
-import { ABOVE, CHORD_LENGTH, FINGERS, HIDDEN, MAX_CAPO, SIGNATURES, isBlank, lines, newTab, stringNames, tabInstrument, withRoom } from './tab.js';
+import { ABOVE, CHORD_LENGTH, FINGERS, HIDDEN, SIGNATURES, isBlank, lines, newTab, stringNames, tabInstrument, withRoom } from './tab.js';
 
 const WIDEST = 12; // The most letters from one column to the next
 const WIDTH = 78; // Letters across a page, unless there is another width
@@ -230,7 +230,7 @@ export function readTab(text, like = {}) {
   const remarks = [];
   const head = all.slice(0, runs[0].start);
   const id = height === 6 ? 'guitar' : fourStrings(systems[0], head, instrument);
-  const { tuning, unknown } = findTuning(findInstrument(id), systems[0], [...head, ...all]);
+  const { tuning, unknown } = findTuning(findInstrument(id), systems[0], [...head, ...all], like);
   if (unknown) remarks.push(`Its tuning, ${unknown}, is not in the app, so Standard was used`);
   const find = (...patterns) => patterns.map((pattern) => pattern.exec(text)?.[1]).find(Boolean);
   const bpm = Number(find(/\b(?:tempo|bpm)\b\s*[:=]?\s*(\d{2,3})/i, /\b(\d{2,3})\s*bpm\b/i, /[♩q]\s*=\s*(\d{2,3})/));
@@ -239,7 +239,7 @@ export function readTab(text, like = {}) {
   const tab = {
     ...newTab(id, tuning),
     bpm: bpm >= 30 && bpm <= 250 ? bpm : like.bpm ?? newTab(id, tuning).bpm,
-    capo: capo > 0 && capo <= MAX_CAPO ? capo : 0,
+    capo: capo > 0 && capo <= findInstrument(id).fretRange[1] ? capo : 0,
     signature: SIGNATURES.includes(signature) ? signature : like.signature ?? '',
     key: readKey(find(/^\s*key\s*(?:of)?\s*[:=]\s*(.+)/im) ?? '')?.id ?? like.key ?? '',
   };
@@ -263,19 +263,21 @@ function fourStrings({ strings }, head, instrument) {
   const labels = strings.map(({ label }) => label.toUpperCase()).join('');
   if (/^AECG$/.test(labels) || /\bukulele\b/i.test(head.join('\n'))) return 'ukulele';
   if (labels || /\bbass\b/i.test(head.join('\n'))) return 'bass';
-  return findInstrument(instrument).strings.length === 4 ? instrument : 'bass';
+  return findInstrument(instrument).count === 4 ? instrument : 'bass';
 }
 
 const CLASSES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const classOf = (note) => (CLASSES[note[0].toUpperCase()] + (/[#♯]/.test(note) ? 1 : /[b♭]/.test(note.slice(1)) ? 11 : 0)) % 12;
 
 /** The tuning, from what the text says or else from the names of the strings: { tuning, unknown }. */
-function findTuning({ tunings, strings }, system, text) {
+function findTuning({ id, tunings, count }, system, text, like) {
   const said = text.map((line) => /\btuning\b\s*[:=-]?\s*(.+)/i.exec(line)?.[1]).find(Boolean) ?? '';
-  const notes = new RegExp(String.raw`(?:^|[^A-Za-z])((?:[A-Ga-g][#b♯♭]?[\s,-]*){${strings.length}})(?![A-Za-z#])`).exec(said)?.[1].match(/[A-Ga-g][#b♯♭]?/g);
+  const notes = new RegExp(String.raw`(?:^|[^A-Za-z])((?:[A-Ga-g][#b♯♭]?[\s,-]*){${count}})(?![A-Za-z#])`).exec(said)?.[1].match(/[A-Ga-g][#b♯♭]?/g);
   const labels = system.strings.map(({ label }) => label).reverse();
   const same = (a, b) => a.length === b.length && a.every((note, i) => classOf(note) === classOf(b[i]));
-  const find = (wanted) => wanted && tunings.find((t) => same(t.notes.replace(/\d/g, '').split(' '), wanted));
+  // Octaves are not written, so of those that fit the one in use comes first
+  const mine = like.instrument === id ? tunings.filter((t) => t.id === like.tuning) : [];
+  const find = (wanted) => wanted && [...mine, ...tunings].find((t) => same(t.notes.replace(/\d/g, '').split(' '), wanted));
   const known = find(notes);
   if (known) return { tuning: known.id };
   const simple = (name) => plain(name).toLowerCase().replace(/[^a-z#]/g, '');

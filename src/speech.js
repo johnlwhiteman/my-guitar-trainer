@@ -1,8 +1,7 @@
-// Listens for spoken note names. Everything runs on this computer; no sound is
+// Listens for spoken words. Everything runs on this computer; no sound is
 // sent anywhere.
 
 import { openInput } from './devices.js';
-import { NOTE_PHRASES, noteIn } from './note-words.js';
 import { createVoskClient } from './vendor/vosk/vosk.js';
 
 const RATE = 16000; // What the recogniser was trained on
@@ -21,7 +20,8 @@ function loadModel() {
   return loading;
 }
 
-export class NoteListener {
+export class WordListener {
+  #words = new Map();
   #run = 0; // Goes up on every start and stop, so stale async work can tell
   #stream = null;
   #context = null;
@@ -29,7 +29,7 @@ export class NoteListener {
   #analyser = null;
   #paused = false;
   #given = 0; // Seconds of sound given to the recogniser so far
-  #since = null; // When it last began listening: { given, at }, at being a performance.now()
+  #since = null; // When it last began listening: { given }
 
   /** Whether something is being said right now. */
   speaking = false;
@@ -53,12 +53,12 @@ export class NoteListener {
   }
 
   /**
-   * onNote gets each note named, from 0 for C to 11 for B, and when it began to
-   * be said, as a performance.now().
+   * words has everything to listen for, each a word or a few, with what it means. onWord gets what each means as it is said.
    * Resolves to the device in use once listening, or null if stopped before then.
    */
-  async start(saved, onNote) {
+  async start(saved, words, onWord) {
     this.stop();
+    this.#words = words;
     const run = this.#run;
     const { device, stream } = await openInput(saved);
     this.#stream = stream;
@@ -75,17 +75,15 @@ export class NoteListener {
     if (run !== this.#run) return null;
 
     // [unk] stands for anything else that is said
-    const recognizer = new model.KaldiRecognizer(RATE, JSON.stringify([...NOTE_PHRASES.keys(), '[unk]']));
+    const recognizer = new model.KaldiRecognizer(RATE, JSON.stringify([...this.#words.keys(), '[unk]']));
     this.#recognizer = recognizer;
     recognizer.setWords(true); // To be told when each was said
-    recognizer.on('result', ({ result: { text, result: words } }) => {
+    recognizer.on('result', ({ result: { result: words = [] } }) => {
       if (run !== this.#run || !this.#since) return;
       this.speaking = false;
-      const note = noteIn(text);
-      if (note === null) return;
-      const { start } = words.findLast((word) => NOTE_PHRASES.has(word.word));
-      if (start < this.#since.given) return; // Said before a pause
-      onNote(note, this.#since.at + (start - this.#since.given) * 1000);
+      const heard = words.filter(({ start }) => start >= this.#since.given); // Not what was said before a pause
+      const meant = readWords(heard.map(({ word }) => word), this.#words);
+      if (meant !== undefined) onWord(meant);
     });
     recognizer.on('partialresult', ({ result }) => {
       if (run === this.#run && this.#since) this.speaking = result.partial !== '';
@@ -95,9 +93,8 @@ export class NoteListener {
     });
     capture.port.onmessage = ({ data }) => {
       if (run !== this.#run || this.#paused) return;
-      const seconds = data.length / RATE;
-      this.#since ??= { given: this.#given, at: performance.now() - seconds * 1000 };
-      this.#given += seconds;
+      this.#since ??= { given: this.#given };
+      this.#given += data.length / RATE;
       recognizer.acceptWaveformFloat(data, RATE);
     };
     const source = context.createMediaStreamSource(stream);
@@ -116,4 +113,15 @@ export class NoteListener {
     this.#given = 0;
     this.speaking = false;
   }
+}
+
+/** What the last of the words said means, taking as many of them together as go together. */
+export function readWords(said, words) {
+  for (let end = said.length; end > 0; end--) {
+    for (let start = 0; start < end; start++) {
+      const together = said.slice(start, end).join(' ');
+      if (words.has(together)) return words.get(together);
+    }
+  }
+  return undefined;
 }

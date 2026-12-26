@@ -111,6 +111,16 @@ function climb(all) {
   return row;
 }
 
+/** Fingers that lie over more than one string, as { finger, fret, from, to }, from what each presses. */
+export function findBarres(frets, fingers) {
+  return [1, 2, 3, 4].flatMap((finger) => {
+    const strings = fingers.flatMap((other, string) => (other === finger ? [string] : []));
+    const [from, to] = [strings[0], strings.at(-1)];
+    const fret = frets[from];
+    return strings.length > 1 && strings.every((string) => frets[string] === fret) ? [{ finger, fret, from, to }] : [];
+  });
+}
+
 /** Which finger goes where, as { fingers, barres, used }, or null if four are not enough. */
 export function findFingers(frets) {
   const pressed = frets.flatMap((fret, string) => (fret > 0 ? [{ fret, string }] : []));

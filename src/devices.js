@@ -1,5 +1,7 @@
 // Finding and opening audio devices, and matching them with the saved settings.
 
+import { letMute } from './mute.js';
+
 /** kind is 'audioinput' or 'audiooutput'. */
 export async function listDevices(kind) {
   const devices = await navigator.mediaDevices.enumerateDevices();
@@ -35,6 +37,7 @@ export async function openInput(saved) {
       autoGainControl: false,
     },
   });
+  letMute(stream);
   return { device, stream };
 }
 

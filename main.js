@@ -22,7 +22,7 @@ const SETTINGS_VERSION = 2;
 
 // Fills in anything missing or damaged.
 function cleanSettings(value) {
-  const { input, output, instrument, tunings, materials, frets, capo, reversed, leftHanded, skin, sound, metronome, tab, tabs, tabNames, tabTools, playerMetronome, stems, score, beats, tabInfo, tabFormat, labels, tabSize, tabFont, tabFontName, version } = value ?? {};
+  const { input, output, instrument, tunings, materials, frets, capo, reversed, leftHanded, skin, sound, metronome, tab, tabs, tabNames, tabTools, playerMetronome, chordEditor, transcriber, earLevel, earTrack, folded, playerWait, songBook, stems, score, beats, tabInfo, tabChords, tabTinyChords, tabFormat, labels, tabSize, tabFont, tabFontName, version } = value ?? {};
   return {
     version: SETTINGS_VERSION,
     // A device is stored as { id, label }, or null for the system default
@@ -38,19 +38,49 @@ function cleanSettings(value) {
     tabs: cleanTabs(tabs, tab),
     tabNames: cleanChoices(tabNames), // What those are saved as in the book, if they are
     tabTools: tabTools !== false, // Whether the controls for editing are shown
+    folded: ['transcriber', 'songs'].filter((part) => Array.isArray(folded) && folded.includes(part)), // What is hidden in the other editors
     // How tabs are drawn
     stems: stems === true,
     score: score !== false,
     beats: beats !== false,
     tabInfo: tabInfo !== false,
+    tabChords: tabChords === true, // Pictures of them, over the tab
+    tabTinyChords: tabTinyChords === true, // Small ones, where they are played
     tabFormat: tabFormat === 'text' ? 'text' : 'tab',
     labels: ['notes', 'both'].includes(labels) ? labels : 'frets',
     tabSize: Number.isInteger(tabSize) && tabSize >= 50 && tabSize <= 200 ? tabSize : 100,
     tabFont: Number.isInteger(tabFont) && tabFont >= 8 && tabFont <= 24 ? tabFont : 14,
     tabFontName: typeof tabFontName === 'string' ? tabFontName : 'Roboto',
     skin: typeof skin === 'string' && version >= 2 ? skin : 'maple',
-    capo: Number.isInteger(capo) && capo >= 0 && capo <= 12 ? capo : 0,
+    capo: Number.isInteger(capo) && capo >= 0 && capo <= 24 ? capo : 0,
     sound: typeof sound === 'string' ? sound : 'string',
+    chordEditor: { // Has an instrument, tunings and a capo to itself, as it is for looking around
+      instrument: typeof chordEditor?.instrument === 'string' ? chordEditor.instrument : null,
+      tunings: cleanChoices(chordEditor?.tunings),
+      capo: Number.isInteger(chordEditor?.capo) && chordEditor.capo >= 0 && chordEditor.capo <= 24 ? chordEditor.capo : 0,
+    },
+    transcriber: {
+      timed: transcriber?.timed !== false, // Whether pauses are kept
+      signature: typeof transcriber?.signature === 'string' && /^(\d{1,2}\/[48])?$/.test(transcriber.signature) ? transcriber.signature : '4/4',
+      text: typeof transcriber?.text === 'string' ? transcriber.text : '', // What is being worked on, as a tab
+      name: typeof transcriber?.name === 'string' ? transcriber.name : null, // What that is saved as in the book, if it is
+    },
+    earLevel: Number.isInteger(earLevel) && earLevel >= 1 && earLevel <= 10 ? earLevel : 1,
+    earTrack: typeof earTrack === 'string' ? earTrack : 'ear-notes', // The one opened last
+    songBook: { // What is shown of a song
+      version: ['simple', 'intermediate', 'hard'].includes(songBook?.version) ? songBook.version : 'simple',
+      info: songBook?.info !== false, // Who wrote it, and its chords
+      tab: songBook?.tab !== false,
+      score: songBook?.score !== false,
+      lyrics: songBook?.lyrics !== false,
+      strumming: songBook?.strumming === true,
+      hearNotes: songBook?.hearNotes !== false,
+      hearChords: songBook?.hearChords === true, // Strummed
+    },
+    playerWait: { // Before the player starts
+      count: Number.isInteger(playerWait?.count) && playerWait.count >= 0 && playerWait.count <= 60 ? playerWait.count : 0,
+      unit: playerWait?.unit === 'seconds' ? 'seconds' : 'beats',
+    },
     playerMetronome, // Checked in metronome-panel.js
     metronome: cleanMetronome(metronome, version), // Checked further in metronome-view.js
   };
@@ -92,7 +122,7 @@ function saveSettings(settings) {
 
 const libraryFile = () => path.join(app.getPath('userData'), 'tabs.json');
 
-/** The tabs saved in the book, as a list of { name, text }. */
+/** The tabs saved in the book, as a list of { name, text, transcribed }. */
 function loadLibrary() {
   if (!fs.existsSync(libraryFile())) return [];
   try {
@@ -110,6 +140,27 @@ function saveLibrary(tabs) {
   const file = `${libraryFile()}.new`;
   fs.writeFileSync(file, JSON.stringify(tabs, null, 2));
   fs.renameSync(file, libraryFile());
+}
+
+// ---------- The user's own tunings and chords ----------
+
+const ownFile = () => path.join(app.getPath('userData'), 'custom.json');
+
+/** As { tunings, chords, songs, added }, checked further in own.js. */
+function loadOwn() {
+  if (!fs.existsSync(ownFile())) return {};
+  try {
+    return JSON.parse(fs.readFileSync(ownFile(), 'utf8'));
+  } catch {
+    fs.renameSync(ownFile(), `${ownFile()}.${Date.now()}.damaged`);
+    return {};
+  }
+}
+
+function saveOwn(own) {
+  const file = `${ownFile()}.new`;
+  fs.writeFileSync(file, JSON.stringify(own, null, 2));
+  fs.renameSync(file, ownFile());
 }
 
 // ---------- The book as a file ----------
@@ -176,6 +227,23 @@ const print = (_event, paper) => new Promise((resolve) => {
   win.webContents.print({ printBackground: true, pageSize: paper === 'A4' ? 'A4' : 'Letter' }, (printed) => resolve(printed));
 });
 
+const EXPORTS = { pdf: 'PDF', docx: 'Word Document' };
+
+/**
+ * Asks for a file, and writes what is on the paper to it: content is the size of paper for a PDF, and otherwise
+ * the bytes of the file. Resolves with whether it was written.
+ */
+async function exportFile(_event, kind, name, content) {
+  if (!Object.hasOwn(EXPORTS, kind)) return false;
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    defaultPath: `${String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim() || 'Untitled'}.${kind}`, filters: [{ name: EXPORTS[kind], extensions: [kind] }],
+  });
+  if (canceled) return false;
+  const bytes = kind === 'pdf' ? await win.webContents.printToPDF({ printBackground: true, pageSize: content === 'A4' ? 'A4' : 'Letter', margins: { top: 0.5, bottom: 0.5, left: 0.5, right: 0.5 } }) : content;
+  fs.writeFileSync(filePath, bytes);
+  return true;
+}
+
 // ---------- Menu ----------
 
 const send = (command, value) => win?.webContents.send('command', command, value);
@@ -194,8 +262,7 @@ function showAbout() {
 function buildMenu(shown = 'home') {
   // Only tabs can be zoomed, so these wait until there is one to be seen
   const zoom = (id, label, how) => ({ id, label, enabled: shown === 'tabs', click: () => send('zoom', how) });
-  // The one being shown has a checkmark after it. Menus with checkboxes keep a wide margin on the left for theirs
-  const view = (id, label) => ({ id, label: shown === id ? `${label}   ✓` : label, click: () => send(id) });
+  const view = (id, label) => ({ id, label, enabled: shown !== id, click: () => send(id) });
   return Menu.buildFromTemplate([
     {
       label: '&File',
@@ -222,18 +289,18 @@ function buildMenu(shown = 'home') {
       submenu: [
         view('tabs', 'Tab &Editor'),
         view('chords', '&Chord Editor'),
+        view('tunings', 'T&uning Editor'),
         { type: 'separator' },
         view('tuner', '&Tuner'),
         view('metronome', '&Metronome'),
+        view('transcriber', '&Live Transcriber'),
       ],
     },
     {
       label: '&Practice',
       submenu: [
-        {
-          label: '&Ear Training',
-          submenu: [view('ear-training', '&Live')],
-        },
+        view('songs', '&Songs'),
+        view('ear-training', '&Ear Training'),
       ],
     },
     {
@@ -278,7 +345,7 @@ function createWindow() {
         parent: win, // Stays in front of it
         title: 'Player',
         width: 700,
-        height: 460,
+        height: 510,
         useContentSize: true,
         resizable: false,
         minimizable: false,
@@ -320,6 +387,9 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('library:load', loadLibrary);
     ipcMain.handle('library:save', (_event, tabs) => saveLibrary(tabs));
 
+    ipcMain.handle('own:load', loadOwn);
+    ipcMain.handle('own:save', (_event, own) => saveOwn(own));
+
     ipcMain.handle('book:name', () => book().name);
     ipcMain.handle('book:changed', () => book().changed);
     ipcMain.handle('book:choose', chooseFile);
@@ -334,6 +404,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('clipboard:read', () => clipboard.readText());
     ipcMain.handle('clipboard:write', (_event, text) => clipboard.writeText(String(text)));
     ipcMain.handle('print', print);
+    ipcMain.handle('export', exportFile);
 
     ipcMain.on('view', (_event, name) => Menu.setApplicationMenu(buildMenu(name)));
 

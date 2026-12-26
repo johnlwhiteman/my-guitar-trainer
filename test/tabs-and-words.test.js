@@ -25,11 +25,11 @@ test('a new tab is one empty line, with the strings of its tuning', () => {
 });
 
 test('tabs of every instrument and tuning survive being saved and opened', () => {
-  for (const { id, tunings, strings, fretRange } of INSTRUMENTS) {
+  for (const { id, tunings, count, fretRange } of INSTRUMENTS) {
     for (const tuning of tunings) {
       let tab = { ...insertLine(newTab(id, tuning.id), 0), bpm: 87, capo: 3, signature: '6/8' };
       tab = put(tab, 0, 0, 0);
-      tab = put(tab, 15, strings.length - 1, fretRange[1]);
+      tab = put(tab, 15, count - 1, fretRange[1]);
       tab = withAbove(insertBar(put(tab, 21, 1, 7), 16, '||'), 22, ['PM', '>']);
       assert.deepEqual(fromText(toText(tab)), tab, `${id} ${tuning.id}`);
       assert.deepEqual(fromText(toText(tab).replaceAll('\n', '\r\n')), tab);
@@ -241,12 +241,17 @@ test('notes from the score go where the hand is', () => {
   assert.equal(stringFor({ ...tab, capo: 2 }, 0, 57), 2);
 });
 
-test('tunings are listed by name under their headings', () => {
-  const { tunings } = INSTRUMENTS[0];
-  const groups = groupTunings(tunings, 'standard');
-  assert.deepEqual(groups.map(({ name }) => name), ['Standard and Drop', 'Open Tunings', 'Alternate']);
-  assert.deepEqual(groups[2].tunings.map(({ name }) => name), ['All Fifths', 'All Fourths', 'Nashville', 'New Standard']);
-  assert.equal(groupTunings(tunings, 'drop-a').at(-1).tunings[0].name, 'Drop A');
+test('tunings are listed by name under their headings, after the most common', () => {
+  const groups = groupTunings(INSTRUMENTS[0], 'standard');
+  assert.deepEqual(groups[0].tunings.slice(0, 3).map(({ name }) => name), ['Standard', 'Drop D', 'Half Step Down']);
+  for (const instrument of INSTRUMENTS) {
+    const ids = groupTunings(instrument, 'standard').flatMap(({ tunings }) => tunings.map(({ id }) => id));
+    assert.equal(new Set(ids).size, ids.length);
+    assert.equal(ids.length, instrument.tunings.filter(({ group }) => group).length);
+  }
+  assert.deepEqual(groups.map(({ name }) => name), ['Most Common', 'Standard and Drop', 'Open Tunings', 'Alternate']);
+  assert.deepEqual(groups[3].tunings.map(({ name }) => name), ['All Fifths', 'All Fourths', 'Nashville', 'New Standard']);
+  assert.equal(groupTunings(INSTRUMENTS[0], 'drop-a').at(-1).tunings[0].name, 'Drop A');
   // Names used by older versions
   const old = (name) => fromText(toText(newTab('guitar')).replace('Tuning: Standard', `Tuning: ${name}`)).tuning;
   assert.deepEqual(['Whole step down', 'Half step down', 'Drop A'].map(old), ['d-standard', 'e-flat', 'drop-a']);

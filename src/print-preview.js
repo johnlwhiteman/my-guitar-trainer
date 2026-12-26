@@ -1,4 +1,9 @@
-// Shows a tab as the pages it will be printed on. What is printed is these same pages.
+// Shows a tab as the pages it will be printed on. What is printed is these same pages, and they can also be
+// exported as a PDF or a Word file.
+
+import { say } from './notice.js';
+import { takePicture } from './snapshot.js';
+import { wordDocument } from './word.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -10,7 +15,8 @@ let settled = null; // Tells whoever showed it that it is closed
 
 /**
  * Shows pages with a title and blocks, elements which are not broken over two pages.
- * holder is an empty element that the blocks of each page go in. Resolves once the
+ * holder is an empty element that the blocks of each page go in. A block that is only text has it in lines as
+ * well, a list, for Word; the rest are pictures there. Resolves once the
  * preview is closed.
  */
 export function showPreview(what) {
@@ -62,23 +68,44 @@ function fit() {
   for (const leaf of pages.children) leaf.style.zoom = zoom;
 }
 
-async function print() {
-  $('preview-print').disabled = true;
+/** Does something with the pages, as they are to be on paper. Closes the preview if it says that it is done. */
+async function use(act) {
+  const buttons = [...document.querySelectorAll('.preview-bar button.primary')];
+  for (const button of buttons) button.disabled = true;
   $('paper').replaceChildren(...[...$('preview-pages').children].map((leaf) => {
     const copy = leaf.cloneNode(true);
     copy.style.zoom = 1;
     return copy;
   }));
   try {
-    if (await window.guitar.print($('preview-paper').value)) $('preview').close();
+    if (await act($('preview-paper').value)) $('preview').close();
+  } catch (error) {
+    $('preview').close();
+    say(`That could not be done: ${error.message}`);
   } finally {
     $('paper').replaceChildren();
-    $('preview-print').disabled = false;
+    for (const button of buttons) button.disabled = false;
   }
 }
 
+const nameOf = () => shown.title || 'Untitled';
+
+async function exportWord(paper) {
+  const { title, blocks, holder } = shown;
+  const wide = PAPERS[paper][0] - 96;
+  const parts = title ? [{ lines: [title], heading: true, middle: true }] : [];
+  for (const block of blocks) {
+    // Each verse may go on a page of its own
+    if (block.lines) parts.push(...block.lines.join('\n').split('\n\n').map((verse) => ({ lines: verse.split('\n'), middle: block.middle })));
+    else parts.push(await takePicture(block, holder, wide));
+  }
+  return window.guitar.exportFile('docx', nameOf(), wordDocument(parts, paper));
+}
+
 $('preview-paper').addEventListener('change', layOut);
-$('preview-print').addEventListener('click', print);
+$('preview-print').addEventListener('click', () => use(window.guitar.print));
+$('preview-pdf').addEventListener('click', () => use((paper) => window.guitar.exportFile('pdf', nameOf(), paper)));
+$('preview-word').addEventListener('click', () => use(exportWord));
 $('preview-close').addEventListener('click', () => $('preview').close());
 $('preview').addEventListener('close', () => {
   $('preview-pages').replaceChildren();

@@ -1,35 +1,41 @@
 // The instruments the app knows, and their tunings.
 //
 // Everywhere in the app, strings are listed from string 1, the thinnest, up.
-//   gauge       drawn thickness, in fretboard units
-//   wound       wrapped in wire, like the low strings of a guitar
 //   spacing     drawn distance between strings
 //   frets       how many it usually has, and fretRange, the fewest and most it can have
 //   dots        frets with position markers, and how many dots each has
-//   materials   the kinds of string to choose from, and how each sounds; the
-//               settings are explained in sounds.js
+//   materials   the kinds it comes in, each with the kind of string that suits it: type, if there is a choice,
+//               strings, how it sounds, as explained in sounds.js, and gauges, what it is usually strung with
+//   usual       the tunings used most, by id, the most usual first
 //   tunings     notes run from the last string to string 1, as players write them.
 //               group is the heading it is listed under. One without is no longer
-//               listed, and kept for tabs that use it. was is an older name
+//               listed, and kept for tabs that use it. was is an older name.
+//               strings, if any, are what it is strung with, from string 1:
+//               { inches, wound }, or null for the usual one. A wound string is wrapped in wire, like the low
+//               ones of a guitar
 
-import { parseNote } from './notes.js';
+import { fullNoteName, parseNote } from './notes.js';
 
-const plain = (gauge) => ({ gauge, wound: false });
-const wound = (gauge) => ({ gauge, wound: true });
+/** Strings by their gauges in thousandths of an inch, from string 1: '10 26w', w being for wound. */
+const gauges = (text) => text.split(' ').map((one) => ({ inches: parseInt(one, 10) / 1000, wound: one.endsWith('w') }));
+
+export const STRING_KINDS = { steel: 'Steel', nylon: 'Nylon' };
 
 export const INSTRUMENTS = [
   {
     id: 'guitar',
     name: 'Guitar',
+    usual: ['standard', 'drop-d', 'e-flat', 'd-standard', 'drop-c', 'open-g', 'open-d', 'open-e', 'dadgad'],
     frets: 22,
     fretRange: [20, 24],
     spacing: 32,
     dots: { 3: 1, 5: 1, 7: 1, 9: 1, 12: 2, 15: 1, 17: 1, 19: 1, 21: 1, 24: 2 },
     materials: [
-      { id: 'steel', name: 'Steel', sound: { samples: 'steel', repeat: 2.5 } },
-      { id: 'nylon', name: 'Nylon', sound: { samples: 'nylon', repeat: 2.5 } },
+      { id: 'steel', type: 'Acoustic', strings: 'steel', sound: { samples: 'steel', repeat: 2.5 }, gauges: gauges('12 16 24w 32w 42w 53w') },
+      { id: 'nylon', type: 'Classical', strings: 'nylon', sound: { samples: 'nylon', repeat: 2.5 }, gauges: gauges('28 32 40 29w 35w 43w') },
+      { id: 'electric', type: 'Electric', strings: 'steel', sound: { samples: 'electric', repeat: 2.5 }, gauges: gauges('10 13 17 26w 36w 46w') },
     ],
-    strings: [plain(1.8), plain(2.3), plain(3), wound(3.8), wound(4.8), wound(5.8)],
+    count: 6,
     tunings: [
       { id: 'standard', name: 'Standard', notes: 'E2 A2 D3 G3 B3 E4', group: 'standard' },
       { id: 'e-flat', name: 'Half Step Down', notes: 'Eb2 Ab2 Db3 Gb3 Bb3 Eb4', group: 'standard' },
@@ -52,7 +58,11 @@ export const INSTRUMENTS = [
       { id: 'open-d-minor', name: 'Open D Minor', notes: 'D2 A2 D3 F3 A3 D4', group: 'open' },
       { id: 'open-e-minor', name: 'Open E Minor', notes: 'E2 B2 E3 G3 B3 E4', group: 'open' },
       { id: 'new-standard', name: 'New Standard', notes: 'C2 G2 D3 A3 E4 G4', group: 'alternate' },
-      { id: 'nashville', name: 'Nashville', notes: 'E3 A3 D4 G4 B3 E4', group: 'alternate' },
+      {
+        id: 'nashville', name: 'Nashville', notes: 'E3 A3 D4 G4 B3 E4', group: 'alternate',
+        // The thin strings of a steel set for twelve strings
+        strings: [null, null, { inches: 0.009, wound: false }, { inches: 0.012, wound: false }, { inches: 0.018, wound: true }, { inches: 0.027, wound: true }],
+      },
       { id: 'fifths', name: 'All Fifths', notes: 'C2 G2 D3 A3 E4 B4', group: 'alternate' },
       { id: 'fourths', name: 'All Fourths', notes: 'E2 A2 D3 G3 C4 F4', group: 'alternate' },
       { id: 'c-sharp-standard', name: 'C♯ Standard', notes: 'C#2 F#2 B2 E3 G#3 C#4' },
@@ -63,12 +73,13 @@ export const INSTRUMENTS = [
   {
     id: 'bass',
     name: 'Bass',
+    usual: ['standard', 'drop-d', 'e-flat', 'd-standard', 'bead'],
     frets: 22,
     fretRange: [20, 24],
     spacing: 42,
     dots: { 3: 1, 5: 1, 7: 1, 9: 1, 12: 2, 15: 1, 17: 1, 19: 1, 21: 1, 24: 2 },
-    materials: [{ id: 'steel', name: 'Steel', sound: { samples: 'bass', repeat: 2.8 } }],
-    strings: [wound(5), wound(6.4), wound(8), wound(9.6)],
+    materials: [{ id: 'steel', strings: 'steel', sound: { samples: 'bass', repeat: 2.8 }, gauges: gauges('45w 65w 85w 105w') }],
+    count: 4,
     tunings: [
       { id: 'standard', name: 'Standard', notes: 'E1 A1 D2 G2', group: 'standard' },
       { id: 'e-flat', name: 'Half Step Down', notes: 'Eb1 Ab1 Db2 Gb2', group: 'standard' },
@@ -87,14 +98,15 @@ export const INSTRUMENTS = [
   {
     id: 'ukulele',
     name: 'Ukulele',
+    usual: ['standard', 'low-g', 'baritone'],
     frets: 15,
     fretRange: [12, 22],
     spacing: 40,
     dots: { 3: 1, 5: 1, 7: 1, 10: 1, 12: 2, 15: 1, 17: 1, 19: 1 }, // Fret 10, not 9 as on a guitar
     // Played on nylon guitar recordings. Speeding up a lower note also shrinks
     // the sound of the body, towards that of a ukulele
-    materials: [{ id: 'nylon', name: 'Nylon', sound: { samples: 'nylon', repeat: 1.9, borrow: 5 } }],
-    strings: [plain(2.6), plain(3.2), plain(3.8), plain(2.8)],
+    materials: [{ id: 'nylon', strings: 'nylon', sound: { samples: 'nylon', repeat: 1.9, borrow: 5 }, gauges: gauges('28 32 40 28') }],
+    count: 4,
     tunings: [
       { id: 'standard', name: 'Standard (High G)', notes: 'G4 C4 E4 A4', group: 'standard' },
       { id: 'low-g', name: 'Low G', notes: 'G3 C4 E4 A4', group: 'standard' },
@@ -108,23 +120,87 @@ export const INSTRUMENTS = [
 ];
 
 export const TUNING_GROUPS = [
+  { id: 'own', name: 'My Custom Tunings' },
   { id: 'standard', name: 'Standard and Drop' },
   { id: 'open', name: 'Open Tunings' },
   { id: 'alternate', name: 'Alternate' },
 ];
 
-/** The tunings to list under each heading, by name: { name, tunings }. The one in use is always there. */
-export function groupTunings(tunings, current) {
+/**
+ * The tunings of an instrument to list under each heading: { name, tunings }. The most usual come
+ * first, and the rest are by name. current is the id of the one in use, which is always there.
+ */
+export function groupTunings({ tunings, usual }, current) {
   const listed = TUNING_GROUPS.map(({ id, name }) => ({
-    name, tunings: tunings.filter((t) => t.group === id).sort((a, b) => a.name.localeCompare(b.name, 'en')),
+    name, tunings: tunings.filter((t) => t.group === id && !usual.includes(t.id)).sort((a, b) => a.name.localeCompare(b.name, 'en')),
   }));
   const other = tunings.filter((t) => !t.group && t.id === current);
-  return [...listed, { name: 'Other', tunings: other }].filter((group) => group.tunings.length > 0);
+  const first = { name: 'Most Common', tunings: usual.map((id) => tunings.find((t) => t.id === id)) };
+  return [first, ...listed, { name: 'Other', tunings: other }].filter((group) => group.tunings.length > 0);
 }
 
 const pick = (list, id) => list.find((item) => item.id === id) ?? list[0];
 
 export const findInstrument = (id) => pick(INSTRUMENTS, id);
+
+// ---------- The user's own tunings ----------
+
+export const OWN_NAME = 40; // Letters
+export const ownId = (name) => `own:${name.toLowerCase()}`;
+const alike = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+
+/** The notes of a tuning as they are kept, 'E2 A2 D3', or null if they are not for an instrument. */
+function readNotes(notes, { count }) {
+  const list = typeof notes === 'string' ? notes.trim().split(/\s+/) : [];
+  return list.length === count && list.every((note) => /^[A-G][#b]?[0-7]$/.test(note)) ? list.join(' ') : null;
+}
+
+/** Notes in midi, from the last string to string 1, as a tuning has them. */
+export const writeNotes = (midis) => midis.map((midi) => fullNoteName(midi).replace('♯', '#')).join(' ');
+
+/** Lists the user's own tunings, each as { instrument, name, notes, strings }, in place of those listed before. */
+export function listOwnTunings(own) {
+  for (const instrument of INSTRUMENTS) {
+    // One that is gone may still be in use by a tab
+    for (const tuning of instrument.tunings) if (tuning.group === 'own') delete tuning.group;
+    for (const { name, notes, strings } of own.filter((t) => t.instrument === instrument.id)) {
+      const known = readNotes(notes, instrument);
+      if (!known) continue;
+      const others = instrument.tunings.filter(({ id }) => id !== ownId(name));
+      instrument.tunings = [...others, { id: ownId(name), name, notes: known, strings, group: 'own' }];
+    }
+  }
+}
+
+/** Finds a tuning by its name. If there is none, but its notes are known, it is kept without being listed. */
+export function learnTuning(instrument, name, notes) {
+  if (!instrument || !name) return null;
+  const found = instrument.tunings.find((t) => alike(t.name, name) || alike(t.was, name));
+  const known = !found && readNotes(notes, instrument);
+  if (!known) return found ?? null;
+  const tuning = { id: ownId(name), name, notes: known };
+  instrument.tunings = [...instrument.tunings, tuning];
+  return tuning;
+}
+
+/** How thick a string is drawn, for its gauge in inches. */
+const drawn = (inches) => Math.min(10, 0.9 + inches * 92);
+
+export const materialOf = (instrument, id) => pick(instrument.materials, id);
+
+/** Strings tuned to notes, of the usual gauges, or others where strings says so. */
+const withStrings = (usual, midis, strings) => usual.map((one, i) => {
+  const { inches, wound } = strings?.[i] ?? one;
+  return { gauge: drawn(inches), wound, midi: midis[i] };
+});
+
+/** An instrument from setUp() with other notes and strings, both from string 1. */
+export const strung = (ready, midis, strings) => ({
+  ...ready,
+  key: `${ready.id} ${ready.material} ${ready.frets} ${midis} ${JSON.stringify(strings)}`,
+  flats: usesFlats([...midis].reverse()),
+  strings: withStrings(materialOf(ready, ready.material).gauges, midis, strings),
+});
 
 /** Whether players would write open strings with flats. Takes notes from the lowest up. */
 function usesFlats(notes) {
@@ -136,26 +212,29 @@ function usesFlats(notes) {
 }
 
 /**
- * An instrument tuned, strung and ready to use. Each string gains midi, its
- * note at the nut. capo is the fret a capo is on, or 0. Frets are always counted
+ * An instrument tuned, strung and ready to use. strings are { gauge, wound, midi }: how thick
+ * each is drawn, in fretboard units, and its note at the nut. capo is the fret a capo is on, or 0. Frets are always counted
  * from the nut, so with a capo an open string is one played at the capo's fret.
  * Unknown ids fall back to the first choice.
  * key identifies this exact combination.
  */
-export function setUp(instrument, tuningId, materialId, capo = 0, frets = instrument.frets) {
+export function setUp(instrument, tuningId, materialId, wanted = 0, frets = instrument.frets) {
+  const capo = Math.min(wanted, frets);
   const tuning = pick(instrument.tunings, tuningId);
   const material = pick(instrument.materials, materialId);
   const notes = tuning.notes.split(' ').map(parseNote).reverse();
   return {
     ...instrument,
-    key: `${instrument.id} ${tuning.id} ${material.id} ${capo} ${frets}`,
+    // The user's own can change while they keep their name
+    key: `${instrument.id} ${tuning.id}${tuning.id.startsWith('own:') ? ` ${tuning.notes} ${JSON.stringify(tuning.strings)}` : ''} ${material.id} ${capo} ${frets}`,
     capo,
     frets,
     tuning: tuning.id,
     material: material.id,
     stringSound: material.sound,
     flats: usesFlats(notes.map((n) => n + capo).reverse()),
-    strings: instrument.strings.map((s, i) => ({ ...s, midi: notes[i] })),
+    // Those that come with one of the app's tunings are steel
+    strings: withStrings(material.gauges, notes, material.strings === 'steel' || tuning.id.startsWith('own:') ? tuning.strings : null),
   };
 }
 

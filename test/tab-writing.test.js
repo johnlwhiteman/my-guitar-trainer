@@ -51,7 +51,7 @@ test('bars, repeats and bass and ukulele tabs are read, and other files refused'
 });
 
 test('every kind of tab can be written out and read back', () => {
-  for (const { id, tunings, strings } of INSTRUMENTS) {
+  for (const { id, tunings, count } of INSTRUMENTS) {
     for (const tuning of tunings) {
       let tab = { ...newTab(id, tuning.id), bpm: 87, capo: 3, signature: '3/4' };
       [[0, 0, 5, ['h']], [1, 0, 12, ['p']], [2, 0, 9, []], [4, 1, 3, ['b', 'r']], [5, 2, 7, ['tr', '~']], [6, 3, 'x', []], [7, 1, 2, ['T']],
@@ -65,7 +65,7 @@ test('every kind of tab can be written out and read back', () => {
       const writing = tabToWriting(tab, 'My Song');
       const { tab: back, name } = readTab(writing);
       const same = tunings.find((t) => t.notes.replace(/\d/g, '') === tuning.notes.replace(/\d/g, '')).id; // They do not say how high
-      assert.deepEqual([name, back.instrument, back.tuning, back.capo, back.bpm, back.signature], ['My Song', id, strings.length === 6 ? same : back.tuning, 3, 87, '3/4'], writing);
+      assert.deepEqual([name, back.instrument, back.tuning, back.capo, back.bpm, back.signature], ['My Song', id, count === 6 ? same : back.tuning, 3, 87, '3/4'], writing);
       assert.equal(show(back).replace(/ -$/, ''), show(tab).replace('  / ', ' |  / ').replace(/(?<=\|)( -)+( \|)?$/, ''), writing);
       assert.ok(Math.max(...writing.split('\n').map((line) => line.length)) <= 78);
     }
