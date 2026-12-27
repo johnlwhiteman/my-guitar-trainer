@@ -2,12 +2,13 @@
 // other versions, keys and places on the neck, a part of it over and over, and changed and saved as the user's own.
 // Songs can be added too: see my-songs.js.
 
-import { LAST_POSITION, VERSIONS, arrange, chordsOf, chosenWay, firstKey, inKey, keyAt, keysOf, rangeOf, shapeKey, tiedNotes, waysOf } from './arrange.js';
+import { LAST_POSITION, VERSIONS, arrange, chordsOf, chosenWay, fingerOf, firstKey, inKey, keyAt, keysOf, rangeOf, shapeKey, tiedNotes, waysOf } from './arrange.js';
 import { ask } from './ask.js';
 import { drawShape } from './chord-shape.js';
+import { ChordSound, playButton } from './chord-sound.js';
 import { firstShape, raisedWay } from './chord-ways.js';
-import { findChords, movedName } from './chords.js';
-import { findKey, keyLabel, spelled } from './key.js';
+import { findChords, movedName, raised } from './chords.js';
+import { findKey, keyLabel, moveKey } from './key.js';
 import { makeSong, mineAt, mineRange, movedTab, versionsOf } from './my-songs.js';
 import { say } from './notice.js';
 import { SONG_NAME, cleanName } from './own.js';
@@ -18,13 +19,13 @@ import { SongStage } from './song-stage.js';
 import { SONGS, findSong, plain, searchSongs } from './songs.js';
 import { makeStepper } from './stepper.js';
 import { isStrum, strokesOf, strummedSteps } from './strumming.js';
-import { fromText, lastFret, newNote, pitchOf, tabInstrument, toText } from './tab.js';
+import { FINGERS, fromText, lastFret, newNote, tabInstrument, toText } from './tab.js';
 import { drawTabHead } from './tab-head.js';
 import { drawTabLines, markPlace } from './tab-picture.js';
 import { tabSteps } from './tab-steps.js';
 import { columnBeats, placeInBar } from './tab-time.js';
-import { buttonGroup, fillList, fillShowMenu, makeFold, picture, setUpIcons, setUpMenu, setUpName } from './toolbar.js';
-import { transposed } from './transpose.js';
+import { buttonGroup, fillList, fillPicks, makeTicks, picture, setUpIcons, setUpMenu, setUpName } from './toolbar.js';
+import { refretted, transposed } from './transpose.js';
 import { Transport } from './transport.js';
 
 const $ = (id) => document.getElementById(id);
@@ -34,20 +35,27 @@ const PAPER = 690; // The width of a page inside its margins
 const PRINT = 'M7 9V3H17V9M7 17H4V9H20V17H17M7 14H17V21H7Z';
 const SHOWS = { info: 'Info', lyrics: 'Lyrics', score: 'Score', tab: 'Tab', strumming: 'Strumming' }; // In the menu of the song
 const HEARS = { hearNotes: 'Notes', hearChords: 'Chords' };
+const SEES = { neck: 'Fretboard', cat: 'Cat' };
 const CLOSE = { '(': ')', '<': '>' };
 const [PUBLIC, MINE] = ['public', 'mine']; // Which songs to list
 const NARROW = 22; // Columns of the hard version, of which there are many
 const DOUBLE_MS = 800; // Between the two clicks that play a song
+const LINGER = 350; // Milliseconds that a chord stays after it is no longer pointed at, to get to it
+const FIELDS = { tuning: 'song-tuning', capo: 'song-capo', transpose: 'song-transpose', key: 'song-key', bpm: 'song-bpm' }; // For what is over the song
 const FASTER = 5; // Beats a minute, for each press
 
 export class SongView {
   #player;
   #store;
   #transport;
-  #stage = new SongStage();
+  #stage = new SongStage({ upright: true });
+  #ticks;
   #song; // One of SONGS, or one that was added
   #saved = null; // The one of the user's own that it is, if it is
-  #choice; // { version, position, transpose, shapes }. See arrange()
+  #chordSound;
+  #leaving = 0; // The timer that hides the chord
+  #choice; // { version, position, transpose, tuning, capo, shapes }. See arrange()
+  #showCapo;
   #showTranspose;
   #tab;
   #kept; // What it was when it was opened or saved, to tell whether it has changed
@@ -65,19 +73,17 @@ export class SongView {
   #loopedBefore = false; // As it was before anything was highlighted
 
   /**
-   * store has instrument(), the guitar that songs are for, from setUp(); sound(); look(), which is
-   * { leftHanded, labels, skin, reversed, fontName }; soundOf(tab), for one that was added; tabs(), as { name, text }, that a song can be made of; own, an Own; showing(), which is { version, info, lyrics, score, tab, strumming, hearNotes, hearChords }, and
-   * choose(changes) for it; shown(part) and show(part, shown), for what can be hidden, 'songs'; and metronome and
-   * wait, for the player.
+   * store has instrument(genre, tuning, capo), the guitar that songs are for, from setUp(); sound(genre, tuning); tuningOptions(ready); look(), which is
+   * { leftHanded, labels, skin, reversed, fontName }; soundOf(tab, genre), for one that was added; tabs(), as { name, text }, that a song can be made of; own, an Own; showing(), which is { version, info, lyrics, score, tab, strumming, hearNotes, hearChords, neck, cat }, and
+   * choose(changes) for it; metronome and
+   * wait, for the player; and zoom(), how large to draw, 1 being as usual.
    */
   constructor(player, store) {
     this.#player = player;
     this.#store = store;
-    const hear = Object.assign(document.createElement('button'), { type: 'button', id: 'song-hear', className: 'hear drops', textContent: 'Hear' });
-    hear.setAttribute('popovertarget', 'song-hear-menu');
-    const showHears = fillShowMenu($('song-hear-menu'), Object.entries(HEARS).map(([part, name]) => (
-      { id: `song-${part}`, name, on: () => store.showing()[part], act: () => this.#toggle(part) })), 'Hear');
-    $('song-hear-menu').addEventListener('beforetoggle', showHears);
+    this.#chordSound = new ChordSound(player, () => this.#sound, say);
+    const items = (names) => Object.entries(names).map(([part, name]) => ({ id: `song-${part}`, name, on: () => store.showing()[part], act: () => this.#toggle(part) }));
+    this.#ticks = makeTicks([...items(HEARS), ...items(SEES)]);
     this.#transport = new Transport($('song-transport'), 'song', player, {
       steps: (backwards) => this.#steps(backwards),
       start: (backwards) => (backwards ? 0 : this.#start), // It may begin within a bar
@@ -85,13 +91,15 @@ export class SongView {
       wait: store.wait,
       sound: () => this.#sound,
       onStep: (column, now) => {
+        if (column !== null) this.#chordSound.forget();
         this.#follow(column);
-        this.#stage.show(column === null ? null : now);
+        this.#stage.show(column === null ? null : { ...now, fingers: this.#fingersAt(column), start: this.#start, unit: this.#beatLength });
       },
       onBpm: (bpm) => this.#setSpeed(bpm),
-      onRange: () => $('song-info').replaceChildren(...this.#drawInfo()),
+      onRange: () => this.#showInfo(),
       onProblem: say,
-    }, { row: true, beside: [hear], stage: this.#stage.element });
+    }, { row: true, beside: this.#ticks.elements, stage: this.#stage.element });
+    $('song-side').append(this.#stage.neck);
 
     const inTurn = (action) => async () => {
       try {
@@ -112,21 +120,24 @@ export class SongView {
       restore: () => this.#showName(),
       enter: inTurn(async () => { if (!this.#saved && !this.#song.mine && this.#typedName && this.#typedName !== this.#song.name) await this.#save(); }),
     });
-    makeFold('song-tools', 'Toolbar', {
-      shown: () => store.shown('songs'), choose: (shown) => store.show('songs', shown), apply: (shown) => { $('song-bar').firstElementChild.hidden = !shown; },
-    });
 
     $('song-position').append(new Option('Open', 0), ...Array.from({ length: LAST_POSITION }, (_, i) => new Option(`Fret ${i + 1}`, i + 1)));
-    $('song-version').addEventListener('change', () => this.#rewrite({ version: $('song-version').value }));
+    $('song-tuning').addEventListener('change', () => this.#rewrite({ tuning: $('song-tuning').value, shapes: {} })); // Those are for the old one
     $('song-position').addEventListener('change', () => this.#rewrite({ position: Number($('song-position').value) }));
     $('song-key').addEventListener('change', () => this.#transposeTo(this.#nearest($('song-key').value)));
+    this.#showCapo = makeStepper('song-capo', (capo) => this.#rewrite({ capo, shapes: {} }));
     this.#showTranspose = makeStepper('song-transpose', (transpose) => this.#transposeTo(transpose));
     for (const id of ['song-lines', 'song-chords']) {
-      $(id).addEventListener('pointerover', ({ target }) => this.#showCard(target));
-      $(id).addEventListener('pointerleave', () => this.#showCard(null));
+      $(id).addEventListener('pointerover', ({ target }) => {
+        if (target.matches('.chord-place')) this.#showCard(target);
+        else this.#leaveCard();
+      });
+      $(id).addEventListener('pointerleave', () => this.#leaveCard());
       $(id).addEventListener('click', ({ target }) => this.#showWays(target));
     }
-    setUpMenu('song-menu', $('view-songs'), Object.entries(SHOWS).map(([part, name]) => (
+    $('song-card').addEventListener('pointerenter', () => clearTimeout(this.#leaving));
+    $('song-card').addEventListener('pointerleave', () => this.#leaveCard());
+    setUpMenu('song-menu', $('view-songs'), Object.entries({ ...SHOWS, ...SEES }).map(([part, name]) => (
       { id: `song-show-${part}`, name, on: () => store.showing()[part], act: () => this.#toggle(part) })));
 
     $('song-kind').append(new Option('All Songs', ''), new Option('Public Domain', PUBLIC), new Option('My Songs', MINE));
@@ -134,7 +145,10 @@ export class SongView {
     $('song-genre').addEventListener('change', () => this.#listSongs());
     $('song-search').addEventListener('input', () => this.#listSongs());
     $('song-search').addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') $('song-list').querySelector('button')?.click();
+      if (event.key === 'Enter') { // Goes to the first, which only plays if it is clicked there
+        const first = $('song-list').querySelector('button');
+        if (first?.ariaPressed === 'false') first.click();
+      }
       else if (event.key === 'Escape' && $('song-search').value) {
         $('song-search').value = '';
         this.#listSongs();
@@ -163,8 +177,16 @@ export class SongView {
     $('song-sheet').focus();
   }
 
+  /** Draws it again, as large as it is to be now. It plays on. */
+  redraw() {
+    this.#draw();
+    this.#transport.refresh();
+  }
+
   close() {
     this.#transport.stop();
+    this.#chordSound.stop();
+    this.#showCard(null);
   }
 
   /** Plays or pauses. */
@@ -180,20 +202,27 @@ export class SongView {
     this.#song = song;
     this.#saved = saved;
     if (saved) {
-      const { version, position, transpose, shapes, key, text } = saved;
-      this.#choice = { version, position, transpose: transpose ?? 0, shapes };
+      const { version, position, transpose, tuning = 'standard', capo = 0, shapes, key, text } = saved;
+      this.#choice = { version, position, transpose: transpose ?? 0, tuning, capo, shapes };
+      const tab = fromText(text); // Which may bring its tuning with it
       if (transpose === undefined) this.#choice.transpose = this.#nearest(key);
-      this.#tab = this.#read(text);
+      this.#tab = this.#read(tab);
     } else {
       const has = versionsOf(song);
-      this.#choice = { version: (has.find(({ id }) => id === version) ?? has[0]).id, position: 0, transpose: 0, shapes: {} };
+      const { id } = has.find((one) => one.id === version) ?? has[0];
+      const { tuning = 'standard', capo = 0 } = song.mine?.[id] ?? {}; // One that was added starts as it was written
+      this.#choice = { version: id, position: 0, transpose: 0, tuning, capo, shapes: {} };
       this.#tab = this.#arranged;
     }
     this.#edited = saved !== null && this.#notes(this.#tab) !== this.#notes(this.#arranged);
     this.#kept = this.#now;
     this.#transport.signature = this.#tab.signature;
     this.#transport.bpm = this.#tab.bpm;
-    $('song-version').replaceChildren(...versionsOf(song).map(({ id, name }) => new Option(name, id)));
+    $('song-versions').replaceChildren(...versionsOf(song).map(({ id, name }) => {
+      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: name, value: id });
+      button.addEventListener('click', () => { if (id !== this.#choice.version) this.#rewrite({ version: id }); });
+      return button;
+    }));
     // One that was added is where it was written, and may have no key
     $('song-position').closest('label').hidden = Boolean(song.mine);
     $('song-key').closest('label').hidden = !this.#key;
@@ -206,18 +235,23 @@ export class SongView {
   }
 
   get #arranged() {
-    return this.#song.mine ? mineAt(this.#song, this.#choice) : arrange(this.#song, this.#choice, this.#store.instrument());
+    return this.#song.mine ? mineAt(this.#song, this.#choice) : arrange(this.#song, this.#choice, this.#ready);
+  }
+
+  /** The guitar, in the tuning and with the capo chosen. */
+  get #ready() {
+    return this.#song.mine ? tabInstrument(this.#tab) : this.#store.instrument(this.#song.genre, this.#choice.tuning, this.#choice.capo);
   }
 
   get #sound() {
-    return this.#song.mine ? this.#store.soundOf(this.#tab) : this.#store.sound();
+    return this.#song.mine ? this.#store.soundOf(this.#tab, this.#song.genre) : this.#store.sound(this.#song.genre, this.#choice.tuning);
   }
 
   #notes = (tab) => toText({ ...tab, bpm: 100 });
 
-  /** Reads a tab that was saved, and puts the words back. */
-  #read(text) {
-    const tab = { ...fromText(text), frets: this.#store.instrument().frets };
+  /** Puts the words back into a tab that was saved. */
+  #read(saved) {
+    const tab = { ...saved, frets: this.#ready.frets };
     const like = this.#arranged.columns;
     if (tab.columns.length !== like.length) return tab;
     return {
@@ -240,33 +274,17 @@ export class SongView {
     return answer === 'save' ? this.#save() : answer === 'no';
   }
 
-  /** Goes to a song. again is whether it is the second click of two, which plays it. */
+  /** Goes to a song. If it is there already, it is played, or stopped if it is playing. again is whether it is the second click of two, which always plays it. */
   async #choose(song, saved = null, again = false) {
     if (document.querySelector('dialog[open]')) return; // The first click has asked something
     const isHere = saved ? saved.name === this.#saved?.name : !this.#saved && song.id === this.#song.id;
-    if (!again || !isHere) {
-      if (!await this.#mayLeave()) return;
-      this.#take(song, saved);
-    }
-    if (!again) return;
-    this.#transport.stop();
-    this.#transport.toggle();
+    if (!isHere) {
+      if (await this.#mayLeave()) this.#take(song, saved);
+    } else if (!this.#transport.playing) this.#transport.toggle();
+    else if (!again) this.#transport.stop();
   }
 
   #listSongs() {
-    const button = (name, on, act) => {
-      const element = Object.assign(document.createElement('button'), { type: 'button', textContent: name });
-      element.setAttribute('aria-pressed', String(on));
-      // Two clicks count as a double click even if the hand moved a little or was slow, which the browser would not allow
-      element.addEventListener('click', ({ detail, timeStamp }) => {
-        const { name: before, time } = this.#clicked;
-        const again = detail > 0 && before === name && timeStamp - time < DOUBLE_MS;
-        this.#clicked = again || !detail ? { name: null, time: 0 } : { name, time: timeStamp };
-        act(again);
-      });
-      return element;
-    };
-    const heading = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
     const added = this.#added;
     const genres = this.#genres;
     const chosen = $('song-genre').value;
@@ -283,12 +301,20 @@ export class SongView {
     const listed = [[MINE, 'My Songs', mine], [PUBLIC, 'Public Domain', known]].filter(([id]) => !kind || kind === id).flatMap(([, title, songs]) => {
       const inside = genres.filter((genre) => !$('song-genre').value || genre === $('song-genre').value).flatMap((genre) => {
         const here = songs.filter((song) => song.genre === genre);
-        return here.length ? [heading('h4', genre), ...here.map(({ name, on, act }) => button(name, on, act))] : [];
+        return here.length ? [{ tag: 'h4', text: genre }, ...here.map(({ name, on, act }) => ({ tag: 'button', text: name, on, act: (event) => act(this.#isSecond(event, name)) }))] : [];
       });
-      return inside.length ? [heading('h3', title), ...inside] : [];
+      return inside.length ? [{ tag: 'h3', text: title }, ...inside] : [];
     });
-    $('song-list').replaceChildren(...(listed.length ? listed : [heading('p', kind === MINE && !mine.length && !typed ? 'You have not added any songs yet' : 'No song like that')]));
+    fillPicks($('song-list'), listed.length ? listed : [{ tag: 'p', text: kind === MINE && !mine.length && !typed ? 'You have not added any songs yet' : 'No song like that' }]);
     this.#showBook();
+  }
+
+  /** Whether a click on a song is the second of two. It is even if the hand moved a little or was slow, which the browser would not allow. */
+  #isSecond({ detail, timeStamp }, name) {
+    const { name: before, time } = this.#clicked;
+    const again = detail > 0 && before === name && timeStamp - time < DOUBLE_MS;
+    this.#clicked = again || !detail ? { name: null, time: 0 } : { name, time: timeStamp };
+    return again;
   }
 
   /** The songs that the user has added. */
@@ -337,12 +363,20 @@ export class SongView {
   }
 
   /** Who wrote it and how it is set up, or nothing if that is not to be seen. */
-  #drawInfo() {
+  #drawInfo(onPaper = false) {
     if (!this.#store.showing().info) return [];
     const { by, genre } = this.#song;
-    const head = drawTabHead(this.#tab, this.#transport?.range, [...(by ? [by] : []), `Genre: ${genre}`]);
+    const { key, ...others } = FIELDS;
+    const head = drawTabHead(this.#tab, {
+      range: this.#transport?.range, moved: this.#choice.transpose, before: [...(by ? [by] : []), `Genre: ${genre}`],
+      fields: onPaper ? {} : { ...others, ...(this.#key ? { key } : {}) },
+    });
     head.style.fontFamily = `"${this.#store.look().fontName}", sans-serif`; // As in the tab editor
     return [head];
+  }
+
+  #showInfo() {
+    $('song-info').replaceChildren(...this.#drawInfo());
   }
 
   #showBook() {
@@ -446,6 +480,10 @@ export class SongView {
 
   /** Writes the song out again in another version, or somewhere else on the neck. */
   async #rewrite(changes) {
+    if (this.#song.mine && !changes.version) {
+      await this.#playWith(changes);
+      return;
+    }
     if (this.#song.mine) { // Each version is a tab by itself
       if (await this.#mayLeave()) this.#take(this.#song, null, changes);
       else this.#showChoice();
@@ -470,6 +508,19 @@ export class SongView {
     this.#renew(this.#written);
   }
 
+  /** Writes one that was added for another tuning or capo. */
+  async #playWith(changes) {
+    const choice = { ...this.#choice, ...changes };
+    const tab = this.#edited ? refretted(this.#tab, choice) : mineAt(this.#song, choice);
+    if (!tab) {
+      say('It cannot be played like that');
+      this.#showChoice();
+      return;
+    }
+    this.#choice = choice;
+    this.#renew({ ...tab, bpm: this.#tab.bpm });
+  }
+
   /** The song as it is chosen now, at the speed that it was. */
   get #written() {
     return { ...this.#arranged, bpm: this.#tab.bpm };
@@ -480,7 +531,7 @@ export class SongView {
   }
 
   get #range() {
-    return this.#song.mine ? mineRange(this.#song, this.#choice) : rangeOf(this.#song, this.#choice, this.#store.instrument());
+    return this.#song.mine ? mineRange(this.#song, this.#choice) : rangeOf(this.#song, this.#choice, this.#ready);
   }
 
   /** How far to transpose to get to a key, up or down, whichever is nearer and can be played. */
@@ -502,21 +553,21 @@ export class SongView {
       return;
     }
     // Shapes that were chosen move along the neck, where they can
-    const shapes = this.#movedShapes(semitones, this.#song.mine ? mineAt(this.#song, { ...this.#choice, transpose }).key : keyAt(this.#song, { ...this.#choice, transpose }));
+    const shapes = this.#movedShapes(semitones, this.#song.mine ? mineAt(this.#song, { ...this.#choice, transpose })?.key : keyAt(this.#song, { ...this.#choice, transpose }));
     this.#choice = { ...this.#choice, transpose, shapes };
     const written = this.#written;
     if (!moved || this.#song.mine) this.#renew(moved ?? written);
     else {
       this.#renew({
         ...moved, key: written.key,
-        columns: moved.columns.map((column, i) => (column.chord ? { ...column, chord: inKey(column.chord, written.key), way: written.columns[i]?.way } : column)),
+        columns: moved.columns.map((column, i) => (column.chord ? { ...column, chord: inKey(column.chord, moveKey(written.key, -this.#choice.capo)), way: written.columns[i]?.way } : column)),
       });
     }
   }
 
   #movedShapes(semitones, key) {
     return Object.fromEntries(Object.entries(this.#choice.shapes).flatMap(([name, shape]) => {
-      const to = key ? inKey(movedName(name, semitones), key) : movedName(name, semitones);
+      const to = key ? inKey(movedName(name, semitones), moveKey(key, -this.#choice.capo)) : movedName(name, semitones);
       const frets = shape.split(' ').map((fret) => (fret === 'x' ? 'x' : Number(fret) + semitones)).join(' ');
       return this.#waysOf(to).some((way) => shapeKey(way) === frets) ? [[to, frets]] : [];
     }));
@@ -557,14 +608,17 @@ export class SongView {
 
   #setSpeed(bpm) {
     this.#tab = { ...this.#tab, bpm };
-    $('song-info').replaceChildren(...this.#drawInfo());
+    this.#showInfo();
     this.#showBook();
   }
 
   #showChoice() {
-    const { version, position, transpose } = this.#choice;
-    $('song-version').value = version;
+    const { version, position, transpose, tuning, capo } = this.#choice;
+    for (const button of $('song-versions').children) button.setAttribute('aria-pressed', String(button.value === version));
+    $('song-tuning').replaceChildren(...this.#store.tuningOptions(this.#ready));
+    $('song-tuning').value = tuning;
     $('song-position').value = position;
+    this.#showCapo(capo);
     $('song-key').value = this.#key;
     const { min, max } = this.#range;
     Object.assign($('song-transpose'), { min, max });
@@ -575,10 +629,29 @@ export class SongView {
 
   #steps(backwards) {
     if (backwards) return tabSteps(this.#tab, this.#part, backwards);
-    const { hearNotes, hearChords } = this.#store.showing();
-    if (!hearChords) return tabSteps(this.#tab, this.#part);
-    const steps = strummedSteps(this.#tab, this.#part, (chord) => this.#wayOf(chord), this.#song.feel, hearNotes);
+    const { hearNotes, hearChords, strumming } = this.#store.showing();
+    if (!hearChords && !strumming) return tabSteps(this.#tab, this.#part);
+    const steps = strummedSteps(this.#tab, this.#part, (chord) => this.#wayOf(chord), this.#song.feel, hearNotes && hearChords);
+    // Strums that are only seen are for the cat
+    if (!hearChords) return steps.map((step) => ({ ...step, notes: step.notes.filter((note) => !isStrum(note)) }));
     return hearNotes ? steps : steps.map((step) => ({ ...step, notes: step.notes.filter(isStrum) }));
+  }
+
+  /** In quarter notes. */
+  get #beatLength() {
+    const { signature } = this.#tab;
+    if (/^(6|9|12)\/8$/.test(signature)) return 1.5;
+    return signature.endsWith('/8') ? 0.5 : 1;
+  }
+
+  /** The fingers that pluck in a column: those written there, or else those for its strings. */
+  #fingersAt(column) {
+    const { cells, above } = this.#tab.columns[column];
+    if (!cells || !this.#store.showing().hearNotes) return [];
+    const written = FINGERS.filter((finger) => above.includes(finger));
+    if (written.length || cells.length !== 6) return written;
+    const tied = tiedNotes(this.#tab);
+    return [...new Set(cells.flatMap((cell, string) => (cell && !tied.has(cell) ? [fingerOf(string)] : [])))];
   }
 
   /** How far into its bar it begins, in beats. */
@@ -591,17 +664,18 @@ export class SongView {
     const { shapes, position } = this.#choice;
     const first = shapes[name] ? null : this.#tab.columns.find((column) => column.chord === name && column.way);
     if (first) return first.way;
-    if (!this.#song.mine) return chosenWay(name, position, shapes, this.#store.instrument());
+    if (!this.#song.mine) return chosenWay(name, position, shapes, this.#ready);
     const ways = this.#waysOf(name);
     return ways.find((way) => shapeKey(way) === shapes[name]) ?? ways[0] ?? null;
   }
 
   /** Every way to play a chord, which in a song that was added may be one that nobody knows, or one of the user's own. */
   #waysOf(name) {
-    if (!this.#song.mine) return waysOf(name, this.#store.instrument());
-    const first = firstShape(name, tabInstrument(this.#tab), this.#store.own);
-    if (!first || first.chord.saved) return first ? [first.way] : [];
-    const { strings, frets, capo } = tabInstrument(this.#tab);
+    if (this.#song.mine) {
+      const first = firstShape(name, tabInstrument(this.#tab), this.#store.own);
+      if (!first || first.chord.saved) return first ? [first.way] : [];
+    }
+    const { strings, frets, capo } = this.#ready;
     return waysOf(name, { strings, frets: frets - capo }).map((way) => raisedWay(way, capo));
   }
 
@@ -634,10 +708,12 @@ export class SongView {
     };
     const line = this.#lines.reduce((a, b) => (away(b) < away(a) ? b : a));
     const { left, top } = line.picture.getBoundingClientRect();
+    const zoom = this.#store.zoom();
+    const [across, down] = [(clientX - left) / zoom, (clientY - top) / zoom];
     const columns = Array.from({ length: line.to - line.from + 1 }, (_, i) => line.from + i).filter((column) => !this.#tab.columns[column].bar);
-    const column = columns.reduce((a, b) => (Math.abs(line.x(b) - clientX + left) < Math.abs(line.x(a) - clientX + left) ? b : a));
+    const column = columns.reduce((a, b) => (Math.abs(line.x(b) - across) < Math.abs(line.x(a) - across) ? b : a));
     const strings = this.#tab.columns[column].cells.map((_, string) => string);
-    return { column, string: strings.reduce((a, b) => (Math.abs(line.y(b) - clientY + top) < Math.abs(line.y(a) - clientY + top) ? b : a)) };
+    return { column, string: strings.reduce((a, b) => (Math.abs(line.y(b) - down) < Math.abs(line.y(a) - down) ? b : a)) };
   }
 
   #pointerDown(event) {
@@ -762,17 +838,40 @@ export class SongView {
     return known && { name: chord, way: known, place: target };
   }
 
+  /** What is known about a chord. */
+  #known(name) {
+    return this.#song.mine ? firstShape(name, tabInstrument(this.#tab), this.#store.own).chord : raised(findChords(name)[0], this.#choice.capo);
+  }
+
+  /** Its name, short and in full. */
+  #nameChord(tag, name) {
+    const heading = Object.assign(document.createElement(tag), { className: 'chord-names', textContent: name });
+    heading.append(Object.assign(document.createElement('small'), { textContent: this.#known(name).full }));
+    return heading;
+  }
+
+  #playChord(way) {
+    this.#transport.stop();
+    this.#chordSound.play(way.midis);
+  }
+
   #drawWay(name, way) {
-    const chord = this.#song.mine ? firstShape(name, tabInstrument(this.#tab), this.#store.own).chord : findChords(name)[0];
-    return drawShape(chord, way, this.#store.look().leftHanded);
+    return drawShape(this.#known(name), way, this.#store.look().leftHanded);
+  }
+
+  /** Hides the chord, unless the pointer is on its way to it. */
+  #leaveCard() {
+    clearTimeout(this.#leaving);
+    this.#leaving = setTimeout(() => this.#showCard(null), LINGER);
   }
 
   /** Shows how a chord over the tab is played, while it is pointed at. */
   #showCard(target) {
+    clearTimeout(this.#leaving);
     const chord = target?.matches?.('.chord-place') && !$('song-ways').matches(':popover-open') ? this.#chordAt(target) : null;
     $('song-card').hidden = !chord;
     if (!chord) return;
-    $('song-card').replaceChildren(Object.assign(document.createElement('b'), { textContent: chord.name }), this.#drawWay(chord.name, chord.way));
+    $('song-card').replaceChildren(this.#nameChord('b', chord.name), this.#drawWay(chord.name, chord.way), playButton(chord.name, () => this.#playChord(chord.way)));
     this.#putBy($('song-card'), chord.place);
   }
 
@@ -782,7 +881,7 @@ export class SongView {
     if (!chord) return;
     this.#showCard(null);
     const list = $('song-ways');
-    list.replaceChildren(...this.#waysOf(chord.name).map((way) => {
+    list.replaceChildren(this.#nameChord('h3', chord.name), ...this.#waysOf(chord.name).map((way) => {
       const button = Object.assign(document.createElement('button'), { type: 'button' });
       button.setAttribute('aria-label', `${chord.name}, ${[...way.frets].reverse().map((fret) => fret ?? 'x').join(' ')}`);
       button.setAttribute('aria-pressed', String(shapeKey(way) === shapeKey(chord.way)));
@@ -825,30 +924,29 @@ export class SongView {
     this.#store.choose(changes);
     if (changes.tab === false) this.#at = null;
     this.#draw();
-    if (part.startsWith('hear')) this.#transport.refresh();
+    if (part.startsWith('hear') || part === 'strumming') this.#transport.refresh();
   }
 
   #drawLines(width) {
-    const { labels } = this.#store.look();
     const { tab: tabbed, score: scored, lyrics: worded, strumming } = this.#store.showing();
-    const { flats } = tabInstrument(this.#tab);
     const tied = tiedNotes(this.#tab);
     return drawTabLines(this.#tab, {
       width, tabbed, scored, worded, fingered: true, even: true, strokes: strumming ? strokesOf(this.#tab, this.#song.feel) : null,
       column: this.#choice.version === 'hard' && !this.#song.mine ? NARROW : undefined,
-      labelOf: (cell, string) => {
-        const label = labels === 'notes' ? spelled(pitchOf(this.#tab, cell, string), this.#tab.key, flats) : cell.fret;
-        if (tied.has(cell)) return `(${label})`;
-        return `${cell.wrap}${label}${CLOSE[cell.wrap] ?? ''}${cell.marks.filter((mark) => mark !== '_').join('')}`;
+      labelOf: (cell) => {
+        if (tied.has(cell)) return `(${cell.fret})`;
+        return `${cell.wrap}${cell.fret}${CLOSE[cell.wrap] ?? ''}${cell.marks.filter((mark) => mark !== '_').join('')}`;
       },
     });
   }
 
-  #drawChords() {
+  #drawChords(onPaper = false) {
     return chordsOf(this.#tab).filter((name) => this.#wayOf(name)).map((name) => {
       const box = document.createElement('figure');
       box.dataset.chord = name;
+      box.title = this.#known(name).full;
       box.append(Object.assign(document.createElement('figcaption'), { textContent: name }), this.#drawWay(name, this.#wayOf(name)));
+      if (!onPaper) box.append(playButton(name, () => this.#playChord(this.#wayOf(name))));
       return box;
     });
   }
@@ -862,21 +960,24 @@ export class SongView {
   /** Gets the fretboard and the cat ready for the song as it is now. */
   #setStage() {
     const tab = this.#tab;
-    const { hearChords } = this.#store.showing();
+    const { hearChords, strumming } = this.#store.showing();
     const pressed = [
       ...tab.columns.flatMap(({ cells }) => (cells ?? []).map((cell) => (typeof cell?.fret === 'number' ? cell.fret : 0))),
       ...(hearChords ? chordsOf(tab).flatMap((name) => this.#wayOf(name)?.frets ?? []) : []),
     ];
-    this.#stage.set(tabInstrument(tab), this.#store.look(), Math.max(...pressed) + tab.capo, hearChords);
+    this.#stage.set(this.#ready, this.#store.look(), Math.max(...pressed) + tab.capo, hearChords || strumming);
   }
 
   #draw() {
     this.#setStage();
-    const { info } = this.#store.showing();
+    const { info, neck, cat } = this.#store.showing();
+    this.#ticks.show();
+    $('song-side').hidden = !neck;
+    this.#stage.element.parentElement.hidden = !cat;
     this.#mark = null;
     this.#showCard(null);
-    this.#lines = this.#drawLines(Math.max(320, $('song-sheet').clientWidth - PADDING));
-    $('song-info').replaceChildren(...this.#drawInfo());
+    this.#lines = this.#drawLines(Math.max(320, $('song-sheet').clientWidth - PADDING) / this.#store.zoom());
+    this.#showInfo();
     $('song-chords').replaceChildren(...(info ? this.#drawChords() : []));
     $('song-lines').replaceChildren(...this.#lines.map(({ box }) => box));
     $('song-verses').replaceChildren(...this.#drawVerses());
@@ -910,12 +1011,12 @@ export class SongView {
     this.#transport.stop();
     const { info } = this.#store.showing();
     const chords = Object.assign(document.createElement('div'), { className: 'song-shapes' });
-    if (info) chords.append(...this.#drawChords());
+    if (info) chords.append(...this.#drawChords(true));
     const verses = Object.assign(document.createElement('div'), { className: 'song-verses', lines: this.#song.verses.flatMap((lines, i) => (i ? ['', ...lines] : lines)) });
     verses.append(...this.#drawVerses());
     return showPreview({
       title: this.#saved?.name ?? this.#song.name,
-      blocks: [...this.#drawInfo(), ...(chords.children.length ? [chords] : []), ...this.#drawLines(PAPER).map(({ box }) => box), ...(verses.children.length ? [verses] : [])],
+      blocks: [...this.#drawInfo(true), ...(chords.children.length ? [chords] : []), ...this.#drawLines(PAPER).map(({ box }) => box), ...(verses.children.length ? [verses] : [])],
       holder: Object.assign(document.createElement('div'), { className: 'song-sheet' }),
     });
   }

@@ -4,6 +4,7 @@
 import { ask } from './ask.js';
 import { ChordMaker } from './chord-maker.js';
 import { drawShape } from './chord-shape.js';
+import { ChordSound } from './chord-sound.js';
 import { neckOf, ownChord, raisedWay } from './chord-ways.js';
 import { CATEGORIES, ROOTS, chordsIn, findChords, nameNotes, raised } from './chords.js';
 import { INSTRUMENTS, learnTuning } from './instruments.js';
@@ -15,10 +16,6 @@ import { findVoicings } from './voicings.js';
 
 const $ = (id) => document.getElementById(id);
 
-const RING = 4.2; // Seconds a chord sounds
-const PAUSE = 1.3; // From a chord to its arpeggio
-const NEXT = 0.3; // From each note of that to the next
-const AHEAD = 0.08; // How long before a note is due it is handed over
 const OWN = 'own'; // The category of the user's own
 const PENCIL = 'M4 20L5 15.5L16 4.5L19.5 8L8.5 19L4 20M13.5 7L17 10.5';
 
@@ -38,7 +35,7 @@ export class ChordView {
   #showMoved;
   #buttons = new Map(); // In the list, by the chord of each
   #editing = null; // What the maker was opened on: { chord, way }, or null for a new chord
-  #run = 0; // Goes up with everything that is played, so that what was playing can tell
+  #sound;
 
   /**
    * store has board(), what it is set to: { instrument, tuning, capo, ready }, ready being
@@ -47,10 +44,11 @@ export class ChordView {
    */
   constructor(player, store) {
     this.#player = player;
+    this.#sound = new ChordSound(player, () => store.sound(), say);
     this.#store = store;
     this.#maker = new ChordMaker({
       leftHanded: () => store.look().leftHanded,
-      play: (midis) => this.#play(midis),
+      play: (midis) => this.#sound.play(midis, false),
       done: (made) => this.#takeMade(made),
     });
 
@@ -105,8 +103,7 @@ export class ChordView {
   }
 
   close() {
-    this.#run++;
-    this.#player.stop();
+    this.#sound.stop();
   }
 
   /** Draws it all again, with the same way chosen or the one at a place. */
@@ -118,7 +115,7 @@ export class ChordView {
 
   /** Plays the way chosen. */
   pressSpace() {
-    if (this.#way) this.#play(this.#way.midis, true);
+    if (this.#way) this.#sound.play(this.#way.midis);
   }
 
   async #choose(changes) {
@@ -463,34 +460,6 @@ export class ChordView {
     await this.#store.own.removeChord(chord.saved);
     this.#chord = null;
     this.#list();
-  }
-
-  // ---------- Playing ----------
-
-  /** Strums a chord, its notes given by string. arpeggio also plays them one at a time after that, up and back down. */
-  async #play(midis, arpeggio = false) {
-    const run = ++this.#run;
-    this.#player.stop();
-    try {
-      const sound = this.#store.sound();
-      await this.#player.prepare(sound);
-      if (run !== this.#run) return;
-      // From the string nearest the ceiling
-      const notes = midis.flatMap((midi, string) => (midi === null ? [] : [{ string, midi }])).reverse();
-      const { context } = this.#player;
-      let next = context.currentTime + 0.03;
-      this.#player.strum(notes, sound, next, RING);
-      if (!arpeggio) return;
-      next += PAUSE;
-      for (const note of [...notes, ...notes.toReversed().slice(1)]) {
-        await new Promise((resolve) => { setTimeout(resolve, Math.max(0, next - AHEAD - context.currentTime) * 1000); });
-        if (run !== this.#run) return;
-        this.#player.pluck(note, sound, next, RING, notes.indexOf(note) / Math.max(1, notes.length - 1));
-        next += NEXT;
-      }
-    } catch (error) {
-      say(`The recording could not be played: ${error.message}`);
-    }
   }
 }
 

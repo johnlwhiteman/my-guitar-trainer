@@ -1,0 +1,71 @@
+// Plays a chord by itself: strummed, and then one note at a time, up and back down. Also makes the button for that.
+
+import { svg } from './svg.js';
+
+const RING = 4.2; // Seconds a chord sounds
+const PAUSE = 1.3; // From a chord to its arpeggio
+const NEXT = 0.3; // From each note of that to the next
+const AHEAD = 0.08; // How long before a note is due it is handed over
+
+export class ChordSound {
+  #player;
+  #sound;
+  #onProblem;
+  #run = 0; // Goes up with everything that is played, so that what was playing can tell
+
+  /** sound() is what to play with, and onProblem(message) is told if it cannot be. */
+  constructor(player, sound, onProblem) {
+    this.#player = player;
+    this.#sound = sound;
+    this.#onProblem = onProblem;
+  }
+
+  stop() {
+    this.#run++;
+    this.#player.stop();
+  }
+
+  /** Nothing more is played, but what sounds goes on. */
+  forget() {
+    this.#run++;
+  }
+
+  /** Strums a chord, its notes given by string. arpeggio also plays them one at a time after that. */
+  async play(midis, arpeggio = true) {
+    const run = ++this.#run;
+    this.#player.stop();
+    try {
+      const sound = this.#sound();
+      await this.#player.prepare(sound);
+      if (run !== this.#run) return;
+      // From the string nearest the ceiling
+      const notes = midis.flatMap((midi, string) => (midi === null ? [] : [{ string, midi }])).reverse();
+      const { context } = this.#player;
+      let next = context.currentTime + 0.03;
+      this.#player.strum(notes, sound, next, RING);
+      if (!arpeggio) return;
+      next += PAUSE;
+      for (const note of [...notes, ...notes.toReversed().slice(1)]) {
+        await new Promise((resolve) => { setTimeout(resolve, Math.max(0, next - AHEAD - context.currentTime) * 1000); });
+        if (run !== this.#run) return;
+        this.#player.pluck(note, sound, next, RING, notes.indexOf(note) / Math.max(1, notes.length - 1));
+        next += NEXT;
+      }
+    } catch (error) {
+      this.#onProblem(`The recording could not be played: ${error.message}`);
+    }
+  }
+}
+
+/** A button on a picture of a chord that plays it, seen while that is pointed at. */
+export function playButton(name, play) {
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'chord-play', title: `Play ${name}` });
+  button.setAttribute('aria-label', button.title);
+  button.append(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M7 4L20 12L7 20Z' })));
+  button.addEventListener('pointerdown', (event) => event.stopPropagation());
+  button.addEventListener('click', (event) => {
+    event.stopPropagation(); // The picture does something else
+    play();
+  });
+  return button;
+}

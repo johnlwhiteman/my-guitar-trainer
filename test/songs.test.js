@@ -225,3 +225,36 @@ test('under the melody, a chord is strummed once, softly, where it changes', () 
   const at = tab.columns.findIndex(({ chord }) => chord) + 1;
   assert.equal(strummedSteps(tab, { from: at, to: tab.columns.length - 1 }, (chord) => shapeAt(chord, 0, guitar), undefined, true)[0].stroke, 'D');
 });
+
+test('sounds the same in another tuning, with other frets', () => {
+  const song = findSong('amazing-grace');
+  const dropped = setUp(findInstrument('guitar'), 'dadgad');
+  for (const version of ['simple', 'intermediate', 'hard']) {
+    const [usual, other] = [guitar, dropped].map((ready) => {
+      const tab = arrange(song, { version, position: 0, transpose: 0 }, ready);
+      return { tab, melody: tab.columns.flatMap(({ cells }) => (cells ?? []).flatMap((cell, string) => (cell?.level === 1 ? [ready.strings[string].midi + cell.fret] : []))) };
+    });
+    assert.equal(other.tab.tuning, 'dadgad');
+    assert.deepEqual(other.melody, usual.melody);
+    assert.notDeepEqual(other.tab.columns.map(({ cells }) => cells), usual.tab.columns.map(({ cells }) => cells));
+  }
+});
+
+test('a capo leaves a song in its key, and changes the frets and the shapes of the chords', () => {
+  const heard = (tab) => tab.columns.map(({ cells }) => Math.max(-1, ...(cells ?? []).flatMap((cell, string) => (cell ? [pitchOf(tab, cell, string)] : []))));
+  for (const song of SONGS) {
+    for (const { id: version } of VERSIONS) {
+      const open = arrange(song, { version, position: 0, transpose: 0 }, guitar);
+      for (const capo of [2, 5, 12]) {
+        const tab = arrange(song, { version, position: 0, transpose: 0 }, setUp(findInstrument('guitar'), 'standard', undefined, capo));
+        assert.equal(tab.key, open.key);
+        assert.equal(tab.capo, capo);
+        for (const { cells } of tab.columns) for (const cell of cells ?? []) assert.ok(!cell || (cell.fret >= 0 && cell.fret + capo <= tab.frets), `${song.id} ${version} ${capo}`);
+        if (version === 'simple' && capo < 12) assert.ok(heard(tab).every((midi, i) => midi < 0 || (midi - heard(open)[i]) % 12 === 0), `${song.id} ${capo}`);
+        for (const { way } of tab.columns) if (way) for (const [string, fret] of way.frets.entries()) assert.ok(fret === null || way.midis[string] === guitar.strings[string].midi + capo + fret);
+      }
+    }
+  }
+  const tab = arrange(findSong('amazing-grace'), { version: 'intermediate', position: 0, transpose: 0 }, setUp(findInstrument('guitar'), 'standard', undefined, 5));
+  assert.deepEqual([tab.key, chordsOf(tab)[0]], ['C', 'G']); // Which sounds as C there
+});

@@ -1,8 +1,9 @@
-// Moves a whole tab up or down, by its notes. The tuning and the capo stay.
+// Moves a whole tab up or down, by its notes, or writes it for another tuning or capo.
 
 import { movedName } from './chords.js';
+import { Fingering } from './fingering.js';
 import { moveKey } from './key.js';
-import { lastFret, tabInstrument } from './tab.js';
+import { lastFret, pitchOf, tabInstrument } from './tab.js';
 
 /**
  * The tab with every note some semitones higher, or lower if less than 0, or null if the
@@ -32,4 +33,36 @@ export function transposed(tab, semitones) {
     columns.push({ ...column, cells, ...(column.chord ? { chord: movedName(column.chord, semitones) } : {}) });
   }
   return { ...tab, columns, key: moveKey(tab.key, semitones) };
+}
+
+/**
+ * The tab as it is played with another tuning or capo to sound the same, or null if it cannot be. The key stays, and
+ * chords are called by their shapes there.
+ */
+export function refretted(tab, { tuning, capo }) {
+  if (tuning === tab.tuning && capo === tab.capo) return tab;
+  const after = { ...tab, tuning, capo };
+  const events = tab.columns.flatMap(({ cells }, time) => {
+    const midis = (cells ?? []).flatMap((cell, string) => (typeof cell?.fret === 'number' ? [pitchOf(tab, cell, string)] : []));
+    return midis.length ? [{ time, midis }] : [];
+  });
+  const found = new Map(new Fingering(tabInstrument(after)).finger(events, true).map(({ time, frets }) => [time, frets]));
+  if (found.size < events.length) return null;
+  const columns = tab.columns.map((column, time) => {
+    if (column.bar) return column;
+    const chord = column.chord ? { chord: movedName(column.chord, tab.capo - capo) } : {};
+    const frets = found.get(time);
+    if (!frets) return { ...column, ...chord };
+    // From the highest, so that each keeps what is written with it
+    const open = tabInstrument(after).strings.map(({ midi }) => midi + capo);
+    const left = column.cells.flatMap((cell, string) => (typeof cell?.fret === 'number' ? [{ cell, midi: pitchOf(tab, cell, string) }] : []));
+    const cells = frets.map((fret, string) => {
+      if (fret === null) return null;
+      const [{ cell }] = left.splice(left.findIndex(({ midi }) => midi === open[string] + fret), 1);
+      return { ...cell, fret, ...(cell.wrap === '<' ? { wrap: '' } : {}) }; // A harmonic is only where it was
+    });
+    column.cells.forEach((cell, string) => { if (cell && typeof cell.fret !== 'number' && !cells[string]) cells[string] = cell; });
+    return { ...column, ...chord, cells };
+  });
+  return { ...after, columns };
 }

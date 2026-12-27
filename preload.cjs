@@ -15,7 +15,6 @@ contextBridge.exposeInMainWorld('guitar', {
   openBook: () => ipcRenderer.invoke('book:open'),
   closeBook: () => ipcRenderer.invoke('book:close'),
   saveBook: (as) => ipcRenderer.invoke('book:save', as),
-  writeText: (text) => ipcRenderer.invoke('book:write-text', text),
   readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   writeClipboard: (text) => ipcRenderer.invoke('clipboard:write', text),
   showsView: (name) => ipcRenderer.send('view', name),

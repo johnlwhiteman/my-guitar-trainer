@@ -25,12 +25,12 @@ export function buttonGroup(buttons) {
 }
 
 /**
- * Puts the icons for the book into id-book: Open, which drops down list, and one for each
+ * Puts the icons for the book into id-book: Open, which drops down list, if there is one, and one for each
  * of todo, { new, save, edit, clear, remove }, to be called when it is clicked. what is what the
  * editor is for, such as Tab. onOpen fills the list just before it is seen.
  */
-export function setUpIcons(id, what, { list, onOpen, todo }) {
-  $(`${id}-book`).append(buttonGroup(Object.entries(ICONS).filter(([does]) => does === 'open' || todo[does]).map(([does, [verb, path]]) => {
+export function setUpIcons(id, what, { list = null, onOpen, todo }) {
+  $(`${id}-book`).append(buttonGroup(Object.entries(ICONS).filter(([does]) => (does === 'open' && list) || todo[does]).map(([does, [verb, path]]) => {
     const button = Object.assign(document.createElement('button'), { id: `${id}-${does}`, title: `${verb} ${what}` });
     button.setAttribute('aria-label', button.title);
     button.append(picture(path));
@@ -40,23 +40,63 @@ export function setUpIcons(id, what, { list, onOpen, todo }) {
     } else button.addEventListener('click', () => todo[does]());
     return button;
   })));
-  $(list).addEventListener('beforetoggle', ({ newState }) => { if (newState === 'open') onOpen(); });
+  if (list) $(list).addEventListener('beforetoggle', ({ newState }) => { if (newState === 'open') onOpen(); });
 }
 
-/** Fills the list under Open. items are { name, about, disabled, sign, open }: sign is a picture to go after the name, if any. */
+/** Boxes to tick, for the row of a player. items are as for fillShowMenu(). Returns { elements, show }, show() being for when any has changed. */
+export function makeTicks(items) {
+  const boxes = items.map(({ id, act }) => {
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', id });
+    box.addEventListener('change', act);
+    return box;
+  });
+  const elements = items.map(({ name }, i) => {
+    const label = Object.assign(document.createElement('label'), { className: 'tick' });
+    label.append(boxes[i], name);
+    return label;
+  });
+  return { elements, show: () => boxes.forEach((box, i) => { box.checked = items[i].on(); }) };
+}
+
+/** Fills the list under Open with items, { name, about, disabled, open }. */
 export function fillList(list, items) {
-  $(list).replaceChildren(...items.map(({ name, about, disabled, sign, open }) => {
+  $(list).replaceChildren(...items.map(({ name, about, disabled, open }) => {
     const button = Object.assign(document.createElement('button'), { type: 'button', disabled });
     button.append(
       Object.assign(document.createElement('span'), { textContent: name }),
       Object.assign(document.createElement('small'), { textContent: about }));
-    if (sign) button.firstChild.append(sign);
     button.addEventListener('click', () => {
       $(list).hidePopover();
       open();
     });
     return button;
   }));
+}
+
+const acts = new WeakMap(); // What each button in a list does
+
+/**
+ * Fills a list beside an editor with { tag, text, sign, on, act }: headings and buttons, sign being a picture to go after the text, if any, and on whether one is chosen. act(event) is
+ * for a click. If the list says the same as before, only what is chosen changes, so that nothing moves under the pointer.
+ */
+export function fillPicks(list, items) {
+  const same = list.children.length === items.length && items.every(({ tag, text }, i) => list.children[i].localName === tag && list.children[i].textContent === text);
+  if (!same) {
+    list.replaceChildren(...items.map(({ tag, text, sign }) => {
+      const element = Object.assign(document.createElement(tag), { textContent: text });
+      if (sign) element.append(sign);
+      if (tag === 'button') {
+        element.type = 'button';
+        element.addEventListener('click', (event) => acts.get(element)(event));
+      }
+      return element;
+    }));
+  }
+  items.forEach(({ tag, on, act }, i) => {
+    if (tag !== 'button') return;
+    acts.set(list.children[i], act);
+    list.children[i].setAttribute('aria-pressed', String(on));
+  });
 }
 
 /** Shows a menu, or something else that pops up, at a place on the page, and all of it inside the window. */
@@ -98,19 +138,24 @@ export function setUpMenu(id, area, items) {
 
 /**
  * Makes a button hide something and show it again. what is its name, shown() says whether it
- * is, and choose(shown) keeps that. apply(shown) does it. Returns a function that shows how it is now.
+ * is, and choose(shown) keeps that. apply(shown) does it. The button is at the end of row, which is one of the things
+ * that it hides, and goes back to where it was in the page while that is hidden. Returns a function that shows how it is now.
  */
-export function makeFold(id, what, { shown, choose, apply }) {
+export function makeFold(id, what, { row, shown, choose, apply }) {
   const button = $(id);
+  const corner = button.parentElement;
   const show = () => {
     const on = shown();
-    button.querySelector('span').textContent = `${on ? 'Hide' : 'Show'} the ${what}`;
+    button.title = `${on ? 'Hide' : 'Show'} the ${what}`;
+    button.setAttribute('aria-label', button.title);
     button.setAttribute('aria-expanded', String(on));
     apply(on);
+    (on ? row : corner).append(button);
   };
   button.addEventListener('click', () => {
     choose(!shown());
     show();
+    button.focus();
   });
   show();
   return show;

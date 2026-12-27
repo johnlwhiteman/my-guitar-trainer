@@ -22,7 +22,7 @@ const SETTINGS_VERSION = 2;
 
 // Fills in anything missing or damaged.
 function cleanSettings(value) {
-  const { input, output, instrument, tunings, materials, frets, capo, reversed, leftHanded, skin, sound, metronome, tab, tabs, tabNames, tabTools, playerMetronome, chordEditor, transcriber, earLevel, earTrack, folded, playerWait, songBook, stems, score, beats, tabInfo, tabChords, tabTinyChords, tabFormat, labels, tabSize, tabFont, tabFontName, version } = value ?? {};
+  const { input, output, instrument, tunings, materials, frets, capo, reversed, leftHanded, skin, sound, metronome, tab, tabs, tabNames, tabTools, playerMetronome, chordEditor, transcriber, earLevel, earTrack, folded, playerWait, songBook, scales, zooms, stems, score, beats, tabInfo, tabChords, tabTinyChords, tabFormat, labels, tabSize, tabFont, tabFontName, version } = value ?? {};
   return {
     version: SETTINGS_VERSION,
     // A device is stored as { id, label }, or null for the system default
@@ -38,7 +38,7 @@ function cleanSettings(value) {
     tabs: cleanTabs(tabs, tab),
     tabNames: cleanChoices(tabNames), // What those are saved as in the book, if they are
     tabTools: tabTools !== false, // Whether the controls for editing are shown
-    folded: ['transcriber', 'songs'].filter((part) => Array.isArray(folded) && folded.includes(part)), // What is hidden in the other editors
+    folded: ['transcriber'].filter((part) => Array.isArray(folded) && folded.includes(part)), // What is hidden in the other editors
     // How tabs are drawn
     stems: stems === true,
     score: score !== false,
@@ -76,7 +76,24 @@ function cleanSettings(value) {
       strumming: songBook?.strumming === true,
       hearNotes: songBook?.hearNotes !== false,
       hearChords: songBook?.hearChords === true, // Strummed
+      neck: songBook?.neck !== false, // The fretboard beside it
+      cat: songBook?.cat !== false,
     },
+    scales: { // For the scale editor, and practice with scales
+      instrument: typeof scales?.instrument === 'string' ? scales.instrument : null, // As in use, unless another is chosen there
+      tunings: cleanChoices(scales?.tunings),
+      scale: typeof scales?.scale === 'string' ? scales.scale : 'pentatonic-minor-pentatonic',
+      root: Number.isInteger(scales?.root) && scales.root >= 0 && scales.root < 12 ? scales.root : 9,
+      position: typeof scales?.position === 'string' ? scales.position : 'all',
+      label: scales?.label === 'degrees' ? 'degrees' : 'notes',
+      capo: Number.isInteger(scales?.capo) && scales.capo >= 0 && scales.capo <= 12 ? scales.capo : 0,
+      rhythm: ['1', '2', '3', '4'].includes(scales?.rhythm) ? scales.rhythm : '2',
+      progression: typeof scales?.progression === 'string' ? scales.progression : 'none',
+      bpm: Number.isInteger(scales?.bpm) && scales.bpm >= 30 && scales.bpm <= 250 ? scales.bpm : 80,
+      show: Object.fromEntries(['info', 'board', 'chords', 'tab', 'score', 'strumming', 'hearNotes', 'hearChords'].map((part) => [
+        part, typeof scales?.show?.[part] === 'boolean' ? scales.show[part] : part !== 'strumming'])),
+    },
+    zooms: Object.fromEntries(Object.entries(zooms ?? {}).filter(([, zoom]) => Number.isInteger(zoom) && zoom >= 50 && zoom <= 200)), // In percent, by view
     playerWait: { // Before the player starts
       count: Number.isInteger(playerWait?.count) && playerWait.count >= 0 && playerWait.count <= 60 ? playerWait.count : 0,
       unit: playerWait?.unit === 'seconds' ? 'seconds' : 'beats',
@@ -142,11 +159,11 @@ function saveLibrary(tabs) {
   fs.renameSync(file, libraryFile());
 }
 
-// ---------- The user's own tunings and chords ----------
+// ---------- What the user has made ----------
 
 const ownFile = () => path.join(app.getPath('userData'), 'custom.json');
 
-/** As { tunings, chords, songs, added }, checked further in own.js. */
+/** As { tunings, chords, songs, added, scales, progressions }, checked further in own.js. */
 function loadOwn() {
   if (!fs.existsSync(ownFile())) return {};
   try {
@@ -167,7 +184,6 @@ function saveOwn(own) {
 
 const book = () => new Book({ loadSettings, saveSettings, loadLibrary, saveLibrary }, path.join(app.getPath('userData'), 'book.json'));
 const BOOKS = [{ name: 'Guitar Book', extensions: ['json'] }];
-const TEXT = { name: 'Text Format, Current Tab Only', extensions: ['txt'] };
 
 /** Shows the page afresh, as everything in it may be different. */
 function startAgain() {
@@ -175,7 +191,7 @@ function startAgain() {
   win.webContents.reload();
 }
 
-let chosen = null; // The file to open or write next
+let chosen = null; // The file to open next
 
 /**
  * Lets the user choose a file to open: a book, or a tab as text. Returns null if
@@ -201,25 +217,16 @@ function openBook() {
   return true;
 }
 
-/**
- * Saves to the book's file, asking for one if there is none or as is true. As a tab
- * can be saved as text there too, that only gets a file for writeText(). Returns
- * 'book', 'text', or null if cancelled.
- */
+/** Saves to the book's file, asking for one if there is none or as is true. Returns whether it was, rather than cancelled. */
 async function saveBook(as) {
   let { file } = book();
   if (as || !file) {
-    const filters = as ? [...BOOKS, TEXT] : BOOKS;
-    const { canceled, filePath } = await dialog.showSaveDialog(win, { filters, defaultPath: file ?? 'my-guitar-book.json' });
-    if (canceled) return null;
-    if (as && path.extname(filePath).toLowerCase() === '.txt') {
-      chosen = filePath;
-      return 'text';
-    }
-    file = filePath;
+    const { canceled, filePath } = await dialog.showSaveDialog(win, { filters: BOOKS, defaultPath: file ?? 'my-guitar-book.json' });
+    if (canceled) return false;
+    file = path.extname(filePath).toLowerCase() === '.json' ? filePath : `${filePath}.json`;
   }
   book().save(file);
-  return 'book';
+  return true;
 }
 
 /** Shows the print dialog, for a size of paper. Resolves with whether it was printed. */
@@ -258,10 +265,11 @@ function showAbout() {
   });
 }
 
+const ZOOMED = ['tabs', 'chords', 'tunings', 'scales', 'transcriber', 'songs', 'scale-practice']; // Views that can be made larger and smaller
+
 /** The menu while one of the views is shown, or none of those in it. */
 function buildMenu(shown = 'home') {
-  // Only tabs can be zoomed, so these wait until there is one to be seen
-  const zoom = (id, label, how) => ({ id, label, enabled: shown === 'tabs', click: () => send('zoom', how) });
+  const zoom = (id, label, how) => ({ id, label, enabled: ZOOMED.includes(shown), click: () => send('zoom', how) });
   const view = (id, label) => ({ id, label, enabled: shown !== id, click: () => send(id) });
   return Menu.buildFromTemplate([
     {
@@ -289,6 +297,7 @@ function buildMenu(shown = 'home') {
       submenu: [
         view('tabs', 'Tab &Editor'),
         view('chords', '&Chord Editor'),
+        view('scales', '&Scale Editor'),
         view('tunings', 'T&uning Editor'),
         { type: 'separator' },
         view('tuner', '&Tuner'),
@@ -300,6 +309,7 @@ function buildMenu(shown = 'home') {
       label: '&Practice',
       submenu: [
         view('songs', '&Songs'),
+        view('scale-practice', 'S&cales'),
         view('ear-training', '&Ear Training'),
       ],
     },
@@ -400,7 +410,6 @@ if (!app.requestSingleInstanceLock()) {
       startAgain();
     });
 
-    ipcMain.handle('book:write-text', (_event, text) => fs.writeFileSync(chosen, String(text)));
     ipcMain.handle('clipboard:read', () => clipboard.readText());
     ipcMain.handle('clipboard:write', (_event, text) => clipboard.writeText(String(text)));
     ipcMain.handle('print', print);

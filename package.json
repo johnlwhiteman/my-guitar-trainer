@@ -1,7 +1,7 @@
 {
   "name": "guitar",
   "productName": "Guitar",
-  "version": "0.64.0",
+  "version": "0.70.0",
   "description": "Guitar tools for the desktop",
   "private": true,
   "type": "module",

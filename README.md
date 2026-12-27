@@ -1,7 +1,20 @@
 # My Guitar Trainer
 
 A desktop app for learning and practicing guitar, bass and ukulele. It has a tab editor,
-a chord editor, a tuning editor, a tuner, a metronome, a live transcriber, songs and ear training, and it works offline.
+a chord editor, a scale editor, a tuning editor, a tuner, a metronome, a live transcriber,
+songs, scales and ear training, and it works offline.
+
+Zoom in the View menu makes the chords, tabs, scores and fretboards bigger or smaller in every editor.
+
+| Songs | Tab Editor |
+| --- | --- |
+| <img src="images/songs.png" alt="Songs" width="400"> | <img src="images/tabs.png" alt="Tab Editor" width="400"> |
+| **Chord Editor** | **Tuning Editor** |
+| <img src="images/chords.png" alt="Chord Editor" width="400"> | <img src="images/tunings.png" alt="Tuning Editor" width="400"> |
+| **Scale Editor** | **Scales** |
+| <img src="images/scales.png" alt="Scale Editor" width="400"> | <img src="images/scale-practice.png" alt="Practicing a scale" width="400"> |
+| **Tuner** | **Metronome** |
+| <img src="images/tuner.png" alt="Tuner" width="400"> | <img src="images/metronome.png" alt="Metronome" width="300"> |
 
 ## Getting Started
 
@@ -30,11 +43,11 @@ Run the tests with `npm test`.
 - **Key and time signature:** choose them, or have the app guess them from the notes. The key
   follows the capo.
 - **Text tabs:** paste a tab made of dashes and convert it, or show any tab as text.
-- **Player over the title:** hear a tab, forwards or backwards, and loop it. Under Options, have it wait before it starts,
+- **Player over the title:** hear a tab, forwards or backwards, and loop it. Under the gear, have it wait before it starts,
   speed up with every loop, and play along with the metronome.
 - **Right-click to choose what to show:** beats, big pictures of the chords over the tab, small ones where they are
   played, info, score, stems, or the tab as text.
-- **Lesson book:** keep tabs by name, and save the whole book as one JSON file.
+- **Lesson book:** keep tabs by name in the list on the left, to open or play with a click, and save the whole book as one JSON file.
 - **Printing**, with a preview of the pages.
 - Transpose the whole tab, with its key and chord names, a half step at a time.
 
@@ -50,6 +63,17 @@ Run the tests with `npm test`.
 - **My Custom Chords:** change any chord, or start from nothing, then click Save to keep it under your own name. The
   chords that come with the app always stay as they are.
 
+### Scale Editor
+
+- 90 scales: major and minor, pentatonic, blues, bebop, the modes, and scales from Japan, Bali, India, the Middle East
+  and more. Search by name, or choose a genre such as blues, bluegrass or country.
+- See a scale over the whole fretboard, or in one position at a time. Pentatonic and major scales have the usual five,
+  and scales of seven notes also have the shapes with three notes on each string.
+- Choose the instrument, tuning, capo and root, transpose by half steps, and show the notes or their numbers in the
+  scale. Roots are red.
+- Click a position to hear it, or a fret to hear one note.
+- **My Custom Scales:** add or take away any of the 12 notes, and save the scale under your own name.
+
 ### Tuning Editor
 
 - See and hear every tuning for guitar, bass and ukulele. Search by name or notes, and double-click one to hear it.
@@ -63,7 +87,8 @@ Run the tests with `npm test`.
 
 - Listens through the microphone and shows the note and how far off it is.
 - Plays reference notes as a string, pitch pipe, tuning fork, tone or piano.
-- Click a fret on the fretboard to hear it, or cycle through the strings automatically.
+- Click a fret on the fretboard to hear it, or cycle through the strings automatically. Each is
+  plucked three times in seven seconds.
 
 ### Metronome
 
@@ -87,22 +112,35 @@ Run the tests with `npm test`.
   of most that are sung.
 - Search by name, author or genre, or choose a genre: bluegrass, classical, fiddle tunes, flamenco, American, British and Irish folk,
   Christmas, hymns and spirituals, Indonesian, Japanese, nursery rhymes, reggae and Caribbean, or Spanish.
-- **Three versions of each:** Beginner, which is the melody only, Intermediate, which adds a little fingerpicking under it,
+- **Three versions of each:** Basic, which is the melody only, Intermediate, which adds a little fingerpicking under it,
   and Advanced, which has the chords fingerpicked all the way through.
-- Transpose up or down by half steps, choose the key, and choose where on the neck to play it, from open strings to
-  fret 12. It plays on while you do.
-- Point at a chord to see it, and click it to choose another way to play it.
+- Choose the tuning, capo and key, transpose up or down by half steps, and choose where on the neck to play it, from open
+  strings to fret 12. The tab, chords and score are written out again for it, and it plays on while you do. A capo or
+  another tuning leaves the key as it is, and transposing changes it.
+- Click the tuning, capo, key, transpose or speed over a song or a tab to change it there.
+- Point at a chord to see it and hear it, and click it to choose another way to play it.
 - **Right-click to choose what to show:** info, which is the author and the chords, lyrics, score, tab and strumming.
-- **Hear the notes, the chords strummed, or both.** With both, each chord is strummed once, softly, where it changes. A
-  small fretboard beside the player shows where each is played, and the lucky cat strums along.
-- Double-click a song to play it.
+- **Tick Notes, Chords, or both, to hear them.** With both, each chord is strummed once, softly, where it changes.
+- **The fretboard** beside the music shows where each note is played. Under the player, the lucky cat strums along on its
+  guitar, or keeps the beat when there are no strums, and its paw shows which fingers pluck: p, i, m or a. Each can be
+  hidden.
+- Classical songs are played on nylon strings, and the others on the kind of guitar that you have chosen.
+- Click a song to choose it, again to play it, and once more to stop it. A double-click plays it at once.
 - **Player over the title.** Drag over part of a song to play it over and over. Space plays and pauses, L loops, + and -
   change the speed, and Esc stops.
-- **Add your own songs.** Write a tab in the Tab Editor for each version that you want, beginner, intermediate or
+- **Add your own songs.** Write a tab in the Tab Editor for each version that you want, basic, intermediate or
   advanced, then choose New Song and say which tab is which. One version is enough. Yours are under My Songs, and the
   others under Public Domain.
 - **Change a song in the book:** click a note and type another fret, and save the song under your own name. The original stays.
 - Print, or export as PDF or Word. Tabs from the Tab Editor can be exported the same way.
+
+### Scales
+
+- Practice any scale, with its fretboard, tab and score, in any position. Play it up and down
+  with one to four notes a beat, with a capo if you like.
+- Play it over a chord progression, such as a 12-bar blues, or write your own with chord names or numerals.
+- The player has the same loop, trainer and metronome as everywhere else.
+- **Right-click to choose what to show:** chords, fretboard, info, score, strumming, tab and the numbers of the scale.
 
 ### Ear Training
 

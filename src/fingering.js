@@ -27,10 +27,10 @@ export class Fingering {
   /**
    * Fingers for a list of { time, midis }, in order: { time, midis, frets, chord }, frets being by
    * string from string 1, and null where nothing is played. chord is a name, or ''. What
-   * cannot be played at all is left out.
+   * cannot be played at all is left out. exact is for notes that are known and not only heard, all of which are needed.
    */
-  finger(events) {
-    const all = events.map(({ time, midis }) => ({ time, midis, ways: this.#waysFor(midis) })).filter(({ ways }) => ways.length);
+  finger(events, exact = false) {
+    const all = events.map(({ time, midis }) => ({ time, midis, ways: exact ? this.#placesFor([...midis].sort((a, b) => b - a)) : this.#waysFor(midis) })).filter(({ ways }) => ways.length);
     // The cheapest path through all of them
     let before = null;
     const steps = all.map(({ ways, time }) => {

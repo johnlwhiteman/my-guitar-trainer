@@ -102,6 +102,7 @@ export class TranscriberView {
     }
     this.#showCapo = makeStepper('transcriber-capo', (capo) => choose({ capo }));
     makeFold('transcriber-tools', 'Toolbar', {
+      row: $('transcriber-bar').firstElementChild,
       shown: () => store.shown('transcriber'), choose: (shown) => store.show('transcriber', shown), apply: (shown) => { $('transcriber-bar').firstElementChild.hidden = !shown; },
     });
     $('transcriber-signature').append(new Option('None', ''), ...SIGNATURES.map((signature) => new Option(signature)));
@@ -206,6 +207,11 @@ export class TranscriberView {
     this.#say(this.#take.moments.length ? '' : null);
     this.#showName();
     this.refresh();
+  }
+
+  /** Draws the tab again, as large as it is to be now. */
+  redraw() {
+    this.#draw();
   }
 
   /** Shows everything again, as the instrument or the settings may have changed. */
@@ -774,7 +780,7 @@ export class TranscriberView {
     this.#shown = written(moments, { instrument: ready.id, tuning: ready.tuning, capo: ready.capo, frets: ready.frets, key: '', signature, bpm }, timed, going ? EMPTY_BARS : 1);
     const { tab } = this.#shown;
     this.#lines = drawTabLines(tab, {
-      width: Math.max(320, $('transcriber-sheet').clientWidth - PADDING), scored: score,
+      width: Math.max(320, $('transcriber-sheet').clientWidth - PADDING) / this.#store.zoom(), scored: score,
       labelOf: (cell, string) => (labels === 'notes' ? spelled(pitchOf(tab, cell, string), '', ready.flats) : cell.fret),
     });
     $('transcriber-sheet').replaceChildren(...this.#lines.map(({ box }) => box));

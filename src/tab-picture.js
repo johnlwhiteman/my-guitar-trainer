@@ -176,11 +176,13 @@ function drawLine(tab, { from, to }, { lead, music, labelOf, widths, tabbed, wor
 
 /** The place in a line nearest to a point on the screen, as { column, string }. */
 export function placeIn({ from, to, picture, x, y }, tab, { clientX, clientY }) {
-  const { left, top } = picture.getBoundingClientRect();
+  const { left, top, width } = picture.getBoundingClientRect();
+  const zoom = width / picture.viewBox.baseVal.width || 1;
+  const [across, down] = [(clientX - left) / zoom, (clientY - top) / zoom];
   const columns = Array.from({ length: to - from + 1 }, (_, i) => from + i).filter((column) => !tab.columns[column].bar);
-  const column = columns.reduce((a, b) => (Math.abs(x(b) - (clientX - left)) < Math.abs(x(a) - (clientX - left)) ? b : a));
+  const column = columns.reduce((a, b) => (Math.abs(x(b) - across) < Math.abs(x(a) - across) ? b : a));
   const strings = tab.columns[column].cells.length;
-  const string = Math.max(0, Math.min(strings - 1, Math.round((clientY - top - y(0)) / ROW)));
+  const string = Math.max(0, Math.min(strings - 1, Math.round((down - y(0)) / ROW)));
   return { column, string };
 }
 

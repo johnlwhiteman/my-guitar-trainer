@@ -1,4 +1,4 @@
-// Writes a song from the song book as a tab for guitar, in one of three versions, in any key and
+// Writes a song from the song book as a tab for guitar, in one of three versions, in any key and tuning, and
 // anywhere on the neck:
 //
 //   simple        only the melody
@@ -8,15 +8,17 @@
 // To pick a melody and a chord together, a shape is found for every chord that leaves a string free
 // for the melody over it, and that a hand can hold.
 
+import { neckOf } from './chord-ways.js';
 import { findChords, movedName } from './chords.js';
 import { KEYS, findKey, moveKey, spelled } from './key.js';
+import { findInstrument, setUp } from './instruments.js';
 import { SONG_KEYS } from './song-keys.js';
 import { readSong } from './songs.js';
 import { FINGERS, newNote, newTab, withChord } from './tab.js';
 import { barBeats } from './tab-time.js';
 import { findFingers, findVoicings } from './voicings.js';
 
-export const VERSIONS = [{ id: 'simple', name: 'Beginner' }, { id: 'intermediate', name: 'Intermediate' }, { id: 'hard', name: 'Advanced' }];
+export const VERSIONS = [{ id: 'simple', name: 'Basic' }, { id: 'intermediate', name: 'Intermediate' }, { id: 'hard', name: 'Advanced' }];
 export const LAST_POSITION = 12;
 
 /** The keys that a song can be in: major ones, or minor. */
@@ -51,32 +53,39 @@ export function shapeAt(name, position, ready) {
 export const shapeKey = ({ frets }) => frets.map((fret) => fret ?? 'x').join(' ');
 
 const FURTHEST = 12; // Half steps to transpose by
-const LOWEST = 40; // The open string that is the thickest
+const lowestOf = ({ strings }) => Math.min(...strings.map(({ midi }) => midi));
+const highestOf = ({ strings, frets }) => Math.max(...strings.map(({ midi }) => midi)) + frets;
 const starts = new Map(); // What startOf() found before
 
 /** How many half steps the keys that a song is written in and that a version starts in are apart. */
 const apart = (song, version) => findKey(firstKey(song, version)).tonic - findKey(song.key).tonic;
 
+// From here on ready is as from neckOf(), so that its strings sound as they do from the capo, and frets are counted from that
+
 /** How far a version is from the song as it is written, in half steps, before it is transposed: in the octave that lies best there. */
 function startOf(song, version, position, ready) {
-  const key = `${song.id} ${version} ${position} ${ready.frets}`;
+  const key = `${song.id} ${version} ${position} ${ready.frets} ${ready.strings.map(({ midi }) => midi)}`;
   if (!starts.has(key)) {
     const up = apart(song, version);
     const midis = readSong(song).notes.map(({ midi }) => midi);
-    const fits = (moved) => Math.min(...midis) + moved >= LOWEST && Math.max(...midis) + moved <= ready.strings[0].midi + ready.frets;
+    const fits = (moved) => Math.min(...midis) + moved >= lowestOf(ready) && Math.max(...midis) + moved <= highestOf(ready);
     // As it is written, if there is nothing between them
-    const costs = (song.low ? [up - 24, up - 12, up].filter(fits).slice(0, 1) : [up, up - 12, up + 12, up - 24].filter(fits)).map((moved) => ({ moved, cost: layOut(song, version, position, moved, {}, ready).cost + Math.abs(moved) * 0.05 }));
+    const all = song.low ? [up - 24, up - 12, up].filter(fits).slice(0, 1) : [up, up - 12, up + 12, up - 24].filter(fits);
+    // Another tuning or a capo does not change how it sounds, if it can be played there at all
+    const usual = ready.tuning === 'standard' && !ready.capo ? null : startOf(song, version, position, setUp(findInstrument('guitar'), 'standard', ready.material, 0, ready.frets + ready.capo));
+    const places = usual !== null && fits(usual) ? [usual] : all.length ? all : [up]; // See layOut()
+    const costs = places.map((moved) => ({ moved, cost: layOut(song, version, position, moved, {}, ready).cost + Math.abs(moved) * 0.05 }));
     starts.set(key, costs.reduce((a, b) => (b.cost < a.cost ? b : a)).moved);
   }
   return starts.get(key);
 }
 
 /** How far a song can be transposed, as { min, max } half steps. */
-export function rangeOf(song, { version, position }, ready) {
+export function rangeOf(song, { version, position }, guitar) {
+  const ready = neckOf(guitar);
   const start = startOf(song, version, position, ready);
   const midis = readSong(song).notes.map(({ midi }) => midi + start);
-  const highest = ready.strings[0].midi + ready.frets;
-  return { min: Math.max(-FURTHEST, LOWEST - Math.min(...midis)), max: Math.min(FURTHEST, highest - Math.max(...midis)) };
+  return { min: Math.min(0, Math.max(-FURTHEST, lowestOf(ready) - Math.min(...midis))), max: Math.max(0, Math.min(FURTHEST, highestOf(ready) - Math.max(...midis))) };
 }
 
 /** The key that a song is in once it is transposed. */
@@ -85,7 +94,9 @@ export const keyAt = (song, { version, transpose }) => moveKey(firstKey(song, ve
 function layOut(song, version, position, moved, shapes, ready) {
   const music = readSong(song);
   const key = moveKey(song.key, moved);
-  const notes = music.notes.map((note) => ({ ...note, midi: note.midi + moved }));
+  // A few tunings do not reach low enough for every song. What is under them is then played an octave higher
+  const raise = (midi) => midi + 12 * Math.max(0, Math.ceil((lowestOf(ready) - midi) / 12));
+  const notes = music.notes.map((note) => ({ ...note, midi: raise(note.midi + moved) }));
   const chords = music.chords.map((chord) => ({ ...chord, name: inKey(movedName(chord.name, moved), key) }));
   const all = { ...music, notes, chords };
   return { key, music: all, ...(version === 'simple' ? placeMelody(all, position, ready) : pick(all, position, ready, version, song.signature, shapes)) };
@@ -94,14 +105,23 @@ function layOut(song, version, position, moved, shapes, ready) {
 /**
  * The tab of a song. position is the fret that the first finger is over, or 0 for open strings, transpose how many
  * half steps to play it higher, and shapes the ways chosen to play some chords, by their names, as from shapeKey().
- * ready is the guitar, from setUp(). Its columns also have word, the syllable that is sung there, and way, how
+ * guitar is from setUp(). With a capo it sounds the same, but the frets are counted from that, and chords are called by
+ * their shapes there. Its columns also have word, the syllable that is sung there, and way, how
  * to play a chord that begins there. Its cells have level, how loud they are.
  */
-export function arrange(song, { version, position, transpose, shapes = {} }, ready) {
-  const { key, music, sounds, ways = new Map() } = layOut(song, version, position, startOf(song, version, position, ready) + transpose, shapes, ready);
+export function arrange(song, { version, position, transpose, shapes: chosen = {} }, guitar) {
+  const ready = neckOf(guitar);
+  const { capo } = guitar;
+  const moved = startOf(song, version, position, ready) + transpose;
+  const heard = moveKey(song.key, moved);
+  const shapes = Object.fromEntries(Object.entries(chosen).map(([name, shape]) => [capo ? inKey(movedName(name, capo), heard) : name, shape]));
+  const { key, music, sounds, ways = new Map() } = layOut(song, version, position, moved, shapes, ready);
   const wayAt = ({ start, name }) => ways.get(start) ?? chosenWay(name, position, shapes, ready);
-  return write(song, music, sounds, music.chords.map((chord) => ({ ...chord, way: wayAt(chord) })), key, ready, version);
+  return write(song, music, sounds, music.chords.map((chord) => ({ ...chord, way: wayAt(chord), name: shapeName(chord.name, key, capo) })), key, ready, version);
 }
+
+/** What a chord is called by its shape with a capo, in a key as it sounds. */
+export const shapeName = (name, key, capo) => (capo ? inKey(movedName(name, -capo), moveKey(key, -capo)) : name);
 
 /** The way chosen to play a chord, or else the nearest to the position. */
 export const chosenWay = (name, position, shapes, ready) => (
@@ -290,7 +310,7 @@ function write(song, { notes, bars }, sounds, chords, key, ready, version) {
     if (i === last) for (let time = 0; time < rests; time += each[i]) columns.push(rest());
     columns.push({ bar: '|' });
   });
-  const tab = { ...newTab('guitar', 'standard'), key, signature: song.signature, bpm: song.bpm, frets: ready.frets, columns, starts: begins };
+  const tab = { ...newTab('guitar', ready.tuning), key, signature: song.signature, bpm: song.bpm, capo: ready.capo, frets: ready.frets + ready.capo, columns, starts: begins };
   return names.reduce((all, [column, { name, way }]) => {
     const named = withChord(all, column, name);
     return { ...named, columns: named.columns.with(column, { ...named.columns[column], way }) };

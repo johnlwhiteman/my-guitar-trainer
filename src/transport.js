@@ -15,8 +15,9 @@ const STOP = icon('M5 5 H19 V19 H5 Z');
 const LOOP = `<svg viewBox="0 0 24 24" class="drawn" aria-hidden="true">
   <path d="M4 12 V10 A4 4 0 0 1 8 6 H19 M15.5 2.5 L19 6 L15.5 9.5 M20 12 V14 A4 4 0 0 1 16 18 H5 M8.5 14.5 L5 18 L8.5 21.5"/></svg>`;
 
-const GEAR = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><circle cx="12" cy="12" r="6.6"/>
-  <path class="teeth" d="M12 5.4V3M12 21V18.6M5.4 12H3M21 12H18.6M7.3 7.3L5.6 5.6M18.4 18.4L16.7 16.7M7.3 16.7L5.6 18.4M18.4 5.6L16.7 7.3"/></svg>`;
+const CLOSE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M19 5L5 19"/></svg>`;
+
+const GEAR = `<svg viewBox="0 0 24 24" class="drawn gear" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><circle cx="12" cy="12" r="6.6"/><path class="teeth" d="M12 5.4V3M12 21V18.6M5.4 12H3M21 12H18.6M7.3 7.3L5.6 5.6M18.4 18.4L16.7 16.7M7.3 16.7L5.6 18.4M18.4 5.6L16.7 7.3"/></svg>`;
 
 const stepper = (id, label, min, max) => `
   <div class="stepper" role="group" aria-labelledby="${id}-label">
@@ -55,7 +56,8 @@ export class Transport {
    * to be told of things, onStep(column, { index, steps, bpm }), with null once stopped;
    * onBpm(bpm), when it is changed here; onRange(), when range
    * is; and onProblem(message). row puts it all in one row, with its settings in a box that drops down, beside has
-   * buttons to go after the speed there. stage is something to go at the end, and then the settings are under a gear by the buttons.
+   * what is to go after the speed there. stage is something to go in the middle under that row, which opens the settings too
+   * when it is clicked.
    */
   constructor(container, id, player, source, { row = false, beside = [], stage = null } = {}) {
     this.#source = source;
@@ -87,14 +89,17 @@ export class Transport {
         <button type="button" data-part="backwards"></button>
         <button type="button" data-part="play"></button>
         <button type="button" data-part="loop" title="Loop" aria-label="Loop" aria-pressed="false">${LOOP}</button>
-        ${stepper(`${id}-bpm`, 'BPM', MIN_BPM, MAX_BPM)}
+        <div class="speed">
+          ${stepper(`${id}-bpm`, 'BPM', MIN_BPM, MAX_BPM)}
+          <div class="slide"><input type="range" data-part="slider" min="${MIN_BPM}" max="${MAX_BPM}" step="1" aria-label="BPM"></div>
+        </div>
       </div>
       <div class="rise wait">
         ${stepper(`${id}-wait`, 'Pause before Starting', 0, 60)}
         <select data-part="waitUnit" aria-label="Unit"><option value="beats">Beats</option><option value="seconds">Seconds</option></select>
       </div>
       <div class="rise">
-        <button type="button" data-part="rise" aria-pressed="false">Incrementer</button>
+        <button type="button" data-part="rise" aria-pressed="false">Trainer</button>
         <fieldset data-part="riseSettings" disabled>
           ${stepper(`${id}-rise-from`, 'From', MIN_BPM, MAX_BPM)}
           ${stepper(`${id}-rise-by`, 'By', 1, 100)}
@@ -111,10 +116,22 @@ export class Transport {
     this.#parts.stop.addEventListener('click', () => this.stop());
     this.#parts.loop.addEventListener('click', () => this.#setLoop(!this.#loop));
     this.#parts.rise.addEventListener('click', () => this.#setRising(!this.#rising));
-    this.#showBpm = makeStepper(`${id}-bpm`, (bpm) => {
+    const change = (bpm) => {
       this.bpm = bpm;
       source.onBpm(bpm);
-    });
+    };
+    const { slider } = this.#parts;
+    slider.addEventListener('input', () => change(Number(slider.value)));
+    // It is under the number while either has the focus
+    const speed = slider.closest('.speed');
+    speed.addEventListener('focusin', ({ target }) => { if (target.matches('input')) speed.classList.add('open'); });
+    speed.addEventListener('focusout', ({ relatedTarget }) => { if (!speed.contains(relatedTarget)) speed.classList.remove('open'); });
+    speed.addEventListener('keydown', ({ key, target }) => { if (key === 'Enter' || key === 'Escape') target.blur(); });
+    const showNumber = makeStepper(`${id}-bpm`, change);
+    this.#showBpm = (bpm) => {
+      showNumber(bpm);
+      slider.value = bpm;
+    };
     this.#showWait = makeStepper(`${id}-wait`, (count) => this.#setWait({ count }));
     this.#parts.waitUnit.addEventListener('change', () => this.#setWait({ unit: this.#parts.waitUnit.value }));
     this.#showRise = Object.fromEntries(['from', 'by', 'to'].map((part) => [part, makeStepper(`${id}-rise-${part}`, (value) => {
@@ -276,19 +293,41 @@ export class Transport {
   #putInRow(container, id, beside, stage) {
     container.classList.add('in-row');
     const options = Object.assign(document.createElement('div'), { id: `${id}-options`, className: 'drop player-options', popover: 'auto' });
-    options.append(...container.querySelectorAll(':scope > .rise'));
-    const more = Object.assign(document.createElement('button'), { type: 'button', className: stage ? 'gear' : 'round drops', textContent: 'Options' });
-    if (stage) {
-      more.innerHTML = GEAR;
-      more.title = 'Player Options';
-      more.setAttribute('aria-label', more.title);
-    }
-    more.setAttribute('popovertarget', options.id);
-    const end = Object.assign(document.createElement('div'), { className: 'row-end' });
-    end.append(stage ?? more);
+    const close = Object.assign(document.createElement('button'), { type: 'button', className: 'close-options', title: 'Close', innerHTML: CLOSE });
+    close.setAttribute('aria-label', close.title);
+    close.addEventListener('click', () => options.hidePopover());
+    const top = Object.assign(document.createElement('div'), { className: 'options-top' });
+    top.append(Object.assign(document.createElement('h3'), { textContent: 'Player Settings' }), close);
+    options.append(top, ...container.querySelectorAll(':scope > .rise'));
+    const gear = Object.assign(document.createElement('button'), { type: 'button', title: 'Player Settings', innerHTML: GEAR });
+    gear.setAttribute('aria-label', gear.title);
+    gear.setAttribute('popovertarget', options.id);
     container.querySelector('.track').remove();
-    container.querySelector('.keys').append(...beside, ...(stage ? [more] : []));
-    container.append(end, options);
+    const keys = container.querySelector('.keys');
+    keys.querySelector('.speed').before(gear);
+    keys.append(...beside);
+    if (stage) {
+      this.#openWith(stage, options, gear);
+      const row = Object.assign(document.createElement('div'), { className: 'row-stage' });
+      row.append(stage);
+      container.append(row);
+    }
+    container.append(options);
+  }
+
+  /** Makes something that is not a button open the settings beside place, and close them again. */
+  #openWith(stage, options, place) {
+    stage.tabIndex = 0;
+    stage.title = 'Player Settings';
+    stage.setAttribute('role', 'button');
+    let wasOpen = false; // The press has closed them by the time it is a click
+    stage.addEventListener('pointerdown', () => { wasOpen = options.matches(':popover-open'); }, { capture: true });
+    stage.addEventListener('click', () => { if (!wasOpen) options.showPopover({ source: place }); });
+    stage.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      options.togglePopover({ source: place });
+    });
   }
 
   #show() {

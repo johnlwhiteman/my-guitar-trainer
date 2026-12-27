@@ -96,6 +96,7 @@ export class Fretboard {
   /** Shows the place, a { string, fret }, that is sounding, or nothing for null. ringing has other strings that are. */
   sound(place, ringing = []) {
     this.#played = place;
+    if (!this.#playedLayer) return; // Nothing has been drawn yet
     this.#rows.forEach((row, i) => {
       row.classList.toggle('played', place?.string === i && place.fret === this.#instrument.capo);
     });

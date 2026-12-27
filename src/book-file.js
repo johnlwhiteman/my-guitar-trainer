@@ -10,7 +10,7 @@ async function mayLeave() {
   if (!await guitar.bookChanged()) return true;
   const name = await guitar.bookName();
   const { answer } = await ask(`Save Book${name ? ` ${name}` : ''}?`, { answers: [['save', 'Save'], ['no', 'Don’t Save'], ['', 'Cancel']] });
-  if (answer === 'save') return await guitar.saveBook(false) !== null;
+  if (answer === 'save') return guitar.saveBook(false);
   return answer === 'no';
 }
 
@@ -22,9 +22,7 @@ async function mayLeave() {
 export async function useBook(command, showTabs) {
   try {
     if (command === 'save' || command === 'save-as') {
-      const saved = await guitar.saveBook(command === 'save-as');
-      if (saved === 'text') await guitar.writeText(showTabs().writing.replaceAll('\n', '\r\n'));
-      if (saved) say(saved === 'book' ? 'Book saved' : 'Saved in text format');
+      if (await guitar.saveBook(command === 'save-as')) say('Book saved');
     } else if (command === 'close') {
       if (await mayLeave()) await guitar.closeBook();
     } else {

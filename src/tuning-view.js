@@ -8,7 +8,7 @@ import { say } from './notice.js';
 import { cleanName } from './own.js';
 import { makeMaterialChoice } from './material-choice.js';
 import { makeStepper } from './stepper.js';
-import { fillList, setUpIcons, setUpName } from './toolbar.js';
+import { fillList, fillPicks, setUpIcons, setUpName } from './toolbar.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -83,9 +83,14 @@ export class TuningView {
     });
     this.#showMaterial = makeMaterialChoice('tuning-type', 'tuning-material', (material) => {
       this.close();
+      const { strings: before } = materialOf(findInstrument(this.#instrument), store.ready(this.#instrument).material);
       store.setMaterial(this.#instrument, material);
-      if (this.#changed) this.#draw();
-      else this.#take(this.#tuning);
+      if (!this.#changed) this.#take(this.#tuning);
+      // Gauges that were chosen are for the other kind
+      if (this.#strings.some(Boolean) && materialOf(findInstrument(this.#instrument), material).strings !== before) {
+        this.#strings = this.#strings.map(() => null);
+        this.#edited();
+      } else this.#draw();
     });
     $('tuning-search').addEventListener('input', () => this.#list());
     $('tuning-search').addEventListener('keydown', (event) => {
@@ -215,21 +220,17 @@ export class TuningView {
     const fits = (group, { name, notes }) => [name, group, `${name}: ${spell(notes)}`, spell(notes).replaceAll(' ', '')].some((text) => plain(text).includes(plain(words)));
     const groups = groupTunings(findInstrument(this.#instrument), this.#tuning?.id)
       .map(({ name, tunings }) => ({ name, tunings: tunings.filter((tuning) => fits(name, tuning)) })).filter(({ tunings }) => tunings.length);
-    $('tuning-list').replaceChildren(...groups.flatMap(({ name, tunings }) => [
-      Object.assign(document.createElement('h3'), { textContent: name }),
-      ...tunings.map((tuning) => {
-        const button = Object.assign(document.createElement('button'), { type: 'button' });
-        button.textContent = `${tuning.name}: ${spell(tuning.notes)}`;
-        button.setAttribute('aria-pressed', String(tuning === this.#tuning));
-        button.addEventListener('click', async ({ detail }) => {
+    fillPicks($('tuning-list'), groups.length ? groups.flatMap(({ name, tunings }) => [
+      { tag: 'h3', text: name },
+      ...tunings.map((tuning) => ({
+        tag: 'button', text: `${tuning.name}: ${spell(tuning.notes)}`, on: tuning === this.#tuning,
+        act: async ({ detail }) => {
           if (detail > 1) { // The first click of the two has chosen it
             if (tuning === this.#tuning) this.#playAll();
           } else if (tuning !== this.#tuning && await this.#mayLeave()) this.#take(tuning);
-        });
-        return button;
-      }),
-    ]));
-    if (!groups.length) $('tuning-list').append(Object.assign(document.createElement('p'), { textContent: 'No tuning like that' }));
+        },
+      })),
+    ]) : [{ tag: 'p', text: 'No tuning like that' }]);
   }
 
   /** Highlights a string and its note, on its own and on the fretboard, or none for null. */

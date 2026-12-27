@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makeSong, mineAt, mineRange, movedTab, versionsOf } from '../src/my-songs.js';
 import { Own } from '../src/own.js';
-import { fromText, newNote, newTab, toText, withCell } from '../src/tab.js';
+import { fromText, newNote, newTab, pitchOf, toText, withCell } from '../src/tab.js';
 
 const text = toText(withCell(newTab('guitar', 'standard'), { column: 0, string: 0 }, () => newNote(3)));
 const song = { name: 'Mine', by: 'Me', genre: 'Blues', lyrics: 'One\nTwo\n\nThree\n', tabs: { hard: text } };
@@ -41,4 +41,17 @@ test('spells its chords as in the key that it is moved to', () => {
   const columns = tab.columns.map((column, i) => (chords[i] ? { ...column, chord: chords[i] } : column));
   const moved = movedTab({ ...tab, columns }, 6);
   assert.deepEqual(moved.columns.slice(0, 3).map(({ chord }) => chord), moved.key === 'D#m' ? ['D♯m', 'C♯7', 'Riff'] : ['E♭m', 'D♭7', 'Riff']);
+});
+
+test('writes one for another tuning or capo, so that it sounds the same', () => {
+  const written = withCell(withCell(newTab('guitar', 'standard'), { column: 0, string: 0 }, () => newNote(3)), { column: 0, string: 4 }, () => newNote(3));
+  const made = makeSong({ ...song, tabs: { hard: toText({ ...written, columns: written.columns.map((column, i) => (i ? column : { ...column, chord: 'C' })) }) } });
+  const midis = (tab) => tab.columns[0].cells.flatMap((cell, string) => (cell ? [pitchOf(tab, cell, string)] : []));
+  for (const choice of [{ tuning: 'drop-d', capo: 0 }, { tuning: 'dadgad', capo: 0 }, { tuning: 'standard', capo: 3 }]) {
+    const tab = mineAt(made, { version: 'hard', transpose: 0, ...choice });
+    assert.deepEqual(midis(tab), midis(made.mine.hard));
+    assert.deepEqual([tab.tuning, tab.capo], [choice.tuning, choice.capo]);
+  }
+  assert.equal(mineAt(made, { version: 'hard', transpose: 0, tuning: 'standard', capo: 3 }).columns[0].chord, 'A');
+  assert.equal(mineAt(made, { version: 'hard', transpose: 0, tuning: 'standard', capo: 9 }), null); // It is too low for that
 });
