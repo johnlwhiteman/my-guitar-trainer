@@ -124,7 +124,7 @@
         <button type="button" data-command="settings" data-page="tabs" title="Tab Settings" aria-label="Tab Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><circle cx="12" cy="12" r="6.6"/><path class="teeth" d="M12 5.4V3M12 21V18.6M5.4 12H3M21 12H18.6M7.3 7.3L5.6 5.6M18.4 18.4L16.7 16.7M7.3 16.7L5.6 18.4M18.4 5.6L16.7 7.3"/></svg>
         </button>
-        <button type="button" id="tab-listen" title="Transcribe Live" aria-label="Transcribe Live"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3A3 3 0 0 0 9 6V11A3 3 0 0 0 15 11V6A3 3 0 0 0 12 3ZM5.5 11A6.5 6.5 0 0 0 18.5 11M12 17.5V21M8.5 21H15.5"/></svg></button>
+        <button type="button" id="tab-listen" title="Microphone" aria-label="Microphone" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3A3 3 0 0 0 9 6V11A3 3 0 0 0 15 11V6A3 3 0 0 0 12 3ZM5.5 11A6.5 6.5 0 0 0 18.5 11M12 17.5V21M8.5 21H15.5"/></svg></button>
         <button type="button" id="tab-tools" class="fold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.5L12 15.5L19 8.5"/></svg></button>
       </div>
       </div>
@@ -139,6 +139,10 @@
           <div id="segments" class="segments" tabindex="0" aria-label="Tab"></div>
         </div>
       </div>
+      <div id="tab-input" hidden>
+        <div class="input-bar"><button type="button" class="device" data-command="settings" data-page="io">Input: <span id="tab-device"></span></button><button type="button" id="tab-mute" class="mute" data-mute><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3A3 3 0 0 0 9 6V11A3 3 0 0 0 15 11V6A3 3 0 0 0 12 3ZM5.5 11A6.5 6.5 0 0 0 18.5 11M12 17.5V21M8.5 21H15.5"/><path class="slash" d="M4 3L20 21"/></svg><span></span></button></div>
+        <div id="tab-level"></div>
+      </div>
       <div popover id="tab-bars" class="drop" role="dialog" aria-labelledby="tab-bars-title">
         <form>
           <h3 id="tab-bars-title">Insert Bars</h3>
@@ -150,7 +154,6 @@
         </form>
       </div>
       <div popover id="tab-menu" class="drop menu" role="menu" aria-label="Tab">
-        <button type="button" role="menuitem" id="tab-menu-listen">Transcribe Live</button>
         <button type="button" role="menuitem" id="tab-menu-bars">Insert Bars</button>
         <hr id="tab-menu-line">
       </div>
@@ -237,6 +240,7 @@
           <div id="song-files" class="tab-files"></div>
           <div class="setup">
             <label class="choice"><span>Tuning</span> <select id="song-tuning"></select></label>
+            <label class="choice"><span>Chords</span> <select id="song-style"></select></label>
             <label class="choice"><span>Position</span> <select id="song-position"></select></label>
             <div class="steps" role="group" aria-label="Capo">
               <span>Capo</span>
@@ -255,7 +259,12 @@
         </div>
         <div id="song-transport" role="group" aria-label="Player"></div>
         <div class="tab-heading">
-          <div id="song-versions" class="versions" role="group" aria-label="Version"></div>
+          <div class="heading-start">
+            <div id="song-versions" class="versions" role="group" aria-label="Version"></div>
+            <button type="button" data-command="settings" data-page="songs" title="Song Settings" aria-label="Song Settings">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><circle cx="12" cy="12" r="6.6"/><path class="teeth" d="M12 5.4V3M12 21V18.6M5.4 12H3M21 12H18.6M7.3 7.3L5.6 5.6M18.4 18.4L16.7 16.7M7.3 16.7L5.6 18.4M18.4 5.6L16.7 7.3"/></svg>
+            </button>
+          </div>
           <input type="text" id="song-name" class="tab-title" aria-label="Song Name" maxlength="80" spellcheck="false" autocomplete="off">
         </div>
       </div>
@@ -272,11 +281,9 @@
         </div>
         <div class="editor-main" id="song-sheet" tabindex="0" role="group" aria-label="Song">
           <div id="song-info"></div>
-          <div id="song-chords" role="group" aria-label="Chords"></div>
           <div id="song-lines"></div>
           <div id="song-verses"></div>
         </div>
-        <div id="song-side"></div>
       </div>
     </section>
 
@@ -300,7 +307,6 @@
               <input type="number" id="scale-transpose" min="-12" max="12" step="1" value="0" aria-label="Transpose, in Half Steps">
               <button type="button" id="scale-transpose-up" title="Up a Half Step" aria-label="Up a Half Step">+</button>
             </div>
-            <label class="choice"><span>Position</span> <select id="scale-position"></select></label>
             <label class="choice"><span>Show</span> <select id="scale-label"><option value="notes">Notes</option><option value="degrees">Numbers</option></select></label>
           </div>
         </div>
@@ -318,7 +324,8 @@
         <div class="editor-main" id="scale-shown">
           <div id="scale-board" class="scale-board"></div>
           <div id="scale-notes" role="group" aria-label="Notes in the Scale"></div>
-          <div id="scale-positions"></div>
+          <div id="scale-edits" role="toolbar" aria-label="Editing"></div>
+          <div id="scale-tab" tabindex="0" role="group" aria-label="Tab and Score of the Scale"><div id="scale-lines"></div></div>
         </div>
       </div>
     </section>
@@ -326,7 +333,6 @@
     <section id="view-scale-practice" class="view top" aria-label="Scales" hidden>
       <div class="tab-tools" id="drill-bar">
         <div class="tab-row">
-          <div id="drill-book"></div>
           <div class="setup">
             <label class="choice"><span>Instrument</span> <select id="drill-instrument"></select></label>
             <label class="choice"><span>Tuning</span> <select id="drill-tuning"></select></label>
@@ -343,9 +349,10 @@
               <input type="number" id="drill-transpose" min="-12" max="12" step="1" value="0" aria-label="Transpose, in Half Steps">
               <button type="button" id="drill-transpose-up" title="Up a Half Step" aria-label="Up a Half Step">+</button>
             </div>
+            <label class="choice"><span>Strings</span> <select id="drill-strings"></select></label>
+            <label class="choice"><span>Notes per String</span> <select id="drill-each"></select></label>
             <label class="choice"><span>Position</span> <select id="drill-position"></select></label>
             <label class="choice"><span>Notes a Beat</span> <select id="drill-rhythm"></select></label>
-            <label class="choice"><span>Progression</span> <select id="drill-progression"></select></label>
           </div>
         </div>
         <div id="drill-transport" role="group" aria-label="Player"></div>
@@ -353,7 +360,6 @@
           <h2 id="drill-name" class="tab-title"></h2>
         </div>
       </div>
-      <div popover id="drill-saved" class="drop"></div>
       <div popover id="drill-menu" class="drop menu" role="menu" aria-label="Scale"></div>
       <div class="editor">
         <div class="editor-side">
@@ -364,7 +370,6 @@
         <div class="editor-main" id="drill-sheet" tabindex="0" role="group" aria-label="Exercise">
           <div id="drill-info"></div>
           <div id="drill-board" class="scale-board"></div>
-          <div id="drill-chords" class="song-shapes" role="group" aria-label="Chords"></div>
           <div id="drill-lines"></div>
         </div>
       </div>
@@ -387,51 +392,6 @@
       <div id="ear-level"></div>
     </section>
 
-    <section id="view-transcriber" class="view top" aria-label="Live Transcriber" hidden>
-      <div id="transcriber">
-        <div class="tab-tools" id="transcriber-bar">
-        <div class="tab-row">
-          <div id="transcriber-book"></div>
-          <div class="setup">
-            <label class="choice"><span>Instrument</span> <select id="transcriber-instrument"></select></label>
-            <label class="choice wide"><span>Tuning</span> <select id="transcriber-tuning"></select></label>
-            <div class="steps" role="group" aria-label="Capo">
-            <span>Capo</span>
-            <button type="button" id="transcriber-capo-down" title="Down a Fret" aria-label="Down a Fret">−</button>
-            <input type="number" id="transcriber-capo" min="0" max="12" step="1" value="0" aria-label="Capo">
-            <button type="button" id="transcriber-capo-up" title="Up a Fret" aria-label="Up a Fret">+</button>
-          </div>
-            <label class="choice"><span>Time</span> <select id="transcriber-signature"></select></label>
-            <label class="choice"><span>Timing</span> <select id="transcriber-timing"><option value="timed">As Played</option><option value="steps">Note by Note</option></select></label>
-            <label title="The speed that you played at"><span>BPM</span> <input type="number" id="transcriber-bpm" min="30" max="250" step="1" value="100"></label>
-          </div>
-        </div>
-        <div class="tab-heading">
-          <div class="transcriber-listening">
-            <button type="button" id="transcriber-record" class="round"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>
-            <p id="transcriber-message" role="status"></p>
-          </div>
-          <h2 id="transcriber-title" hidden>Live Transcriber</h2>
-          <input type="text" id="transcriber-name" class="tab-title" placeholder="Untitled" aria-label="Transcription Name" maxlength="80" spellcheck="false" autocomplete="off">
-          <div class="tab-corner">
-            <button type="button" id="transcriber-player" title="Player"><svg viewBox="0 0 30 24" aria-hidden="true"><path d="M3 4.5V19.5L15 12ZM18 5H21.5V19H18ZM24.5 5H28V19H24.5Z"/></svg> Player</button>
-            <button type="button" id="transcriber-close">Close</button>
-            <button type="button" id="transcriber-insert" class="primary">Insert into Tab</button>
-            <button type="button" id="transcriber-tools" class="fold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.5L12 15.5L19 8.5"/></svg></button>
-          </div>
-        </div>
-        </div>
-        <div id="transcriber-board"></div>
-        <div id="transcriber-sheet" tabindex="0" role="group" aria-label="Transcription"></div>
-        <div class="input-bar"><button type="button" class="device" data-command="settings" data-page="io">Input: <span id="transcriber-device"></span></button><button type="button" id="transcriber-mute" class="mute" data-mute><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3A3 3 0 0 0 9 6V11A3 3 0 0 0 15 11V6A3 3 0 0 0 12 3ZM5.5 11A6.5 6.5 0 0 0 18.5 11M12 17.5V21M8.5 21H15.5"/><path class="slash" d="M4 3L20 21"/></svg><span></span></button></div>
-        <div id="transcriber-level"></div>
-        <div popover id="transcriber-list" class="drop"></div>
-        <div hidden>
-          <div id="transcriber-transport"></div>
-          <button type="button" id="transcriber-hear" class="round"></button>
-        </div>
-      </div>
-    </section>
   </main>
 
   <p id="notice" class="notice" role="status"></p>
@@ -441,23 +401,6 @@
       <p id="question-text"></p>
       <input type="text" id="question-name" placeholder="Name" aria-label="Name" maxlength="80" autocomplete="off">
       <div id="question-answers"></div>
-    </form>
-  </dialog>
-
-  <div popover id="head-menu" class="drop menu" role="menu"></div>
-
-  <dialog id="progression-details" class="details" aria-labelledby="progression-title">
-    <form method="dialog">
-      <h2 id="progression-title"></h2>
-      <div class="details-fields">
-        <label class="field"><span>Name</span> <input type="text" id="progression-name" maxlength="40" spellcheck="false" autocomplete="off"></label>
-        <label class="field"><span>Chords</span> <textarea id="progression-chords" rows="4" spellcheck="false"></textarea></label>
-        <p id="progression-message" role="status"></p>
-      </div>
-      <div class="actions">
-        <button type="submit" value="cancel" formnovalidate>Cancel</button>
-        <button type="submit" id="progression-save" value="save" class="primary">Save</button>
-      </div>
     </form>
   </dialog>
 
@@ -528,7 +471,6 @@
     <form method="dialog" class="actions"><button type="submit" class="primary">Close</button></form>
   </dialog>
 
-  <dialog id="transcriber-box" aria-labelledby="transcriber-title"></dialog>
 
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog">
@@ -538,6 +480,7 @@
         <label><input type="radio" name="page" value="instrument">Instrument</label>
         <label><input type="radio" name="page" value="fretboard">Fretboard</label>
         <label><input type="radio" name="page" value="tabs">Tabs</label>
+        <label><input type="radio" name="page" value="songs">Songs</label>
         <label><input type="radio" name="page" value="io">IO</label>
       </div>
 
@@ -607,16 +550,44 @@
           <button type="button" id="tab-font-up" aria-label="Larger">+</button>
         </div>
       </div>
-      <label class="field"><span>Show as Text</span> <input type="checkbox" id="show-text"></label>
-      <label class="field"><span>Show Score</span> <input type="checkbox" id="show-score"></label>
-      <label class="field"><span>Show Stems</span> <input type="checkbox" id="show-stems"></label>
-      <label class="field"><span>Show Beats</span> <input type="checkbox" id="show-beats"></label>
-      <label class="field"><span>Show Info</span> <input type="checkbox" id="show-info"></label>
+      <fieldset class="shows">
+        <legend>Show</legend>
+        <label><input type="checkbox" id="show-beats"> Beats</label>
+        <label><input type="checkbox" id="show-chords"> Chords</label>
+        <label><input type="checkbox" id="show-info"> Info</label>
+        <label><input type="checkbox" id="show-lyrics"> Lyrics</label>
+        <label><input type="checkbox" id="show-score"> Score</label>
+        <label><input type="checkbox" id="show-tabs"> Tabs</label>
+        <label><input type="checkbox" id="show-text"> Text</label>
+      </fieldset>
       <div class="radios" role="radiogroup" aria-label="Show on the strings">
         <label><input type="radio" name="labels" value="frets"> Show Number</label>
         <label><input type="radio" name="labels" value="notes"> Show Notes</label>
         <label><input type="radio" name="labels" value="both"> Show Both</label>
       </div>
+      </div>
+
+      <div id="page-songs" class="page">
+      <fieldset class="shows">
+        <legend>Show</legend>
+        <label><input type="checkbox" id="show-song-beats"> Beats</label>
+        <label><input type="checkbox" id="show-song-chords"> Chords</label>
+        <label><input type="checkbox" id="show-song-info"> Info</label>
+        <label><input type="checkbox" id="show-song-lyrics"> Lyrics</label>
+        <label><input type="checkbox" id="show-song-score"> Score</label>
+        <label><input type="checkbox" id="show-song-tab"> Tabs</label>
+        <label><input type="checkbox" id="show-song-text"> Text</label>
+      </fieldset>
+      <fieldset>
+        <legend>Order</legend>
+        <div class="orders">
+          <label><input type="radio" name="song-first" value="score"><svg viewBox="0 0 80 64" aria-hidden="true"><path d="M8 10.5h64M8 14.5h64M8 18.5h64M8 22.5h64M8 26.5h64"/><path class="notes" d="M20 22.5V8M38 18.5V4M56 20.5V6"/><ellipse cx="17.5" cy="23" rx="3" ry="2.3"/><ellipse cx="35.5" cy="19" rx="3" ry="2.3"/><ellipse cx="53.5" cy="21" rx="3" ry="2.3"/><path d="M8 38.5h64M8 42.5h64M8 46.5h64M8 50.5h64M8 54.5h64M8 58.5h64"/><rect x="14" y="46.5" width="8" height="8"/><text x="18" y="54.0">0</text><rect x="32" y="38.5" width="8" height="8"/><text x="36" y="46.0">1</text><rect x="50" y="42.5" width="8" height="8"/><text x="54" y="50.0">2</text></svg>Score over Tabs</label>
+          <label><input type="radio" name="song-first" value="tab"><svg viewBox="0 0 80 64" aria-hidden="true"><path d="M8 6.5h64M8 10.5h64M8 14.5h64M8 18.5h64M8 22.5h64M8 26.5h64"/><rect x="14" y="14.5" width="8" height="8"/><text x="18" y="22.0">0</text><rect x="32" y="6.5" width="8" height="8"/><text x="36" y="14.0">1</text><rect x="50" y="10.5" width="8" height="8"/><text x="54" y="18.0">2</text><path d="M8 42.5h64M8 46.5h64M8 50.5h64M8 54.5h64M8 58.5h64"/><path class="notes" d="M20 54.5V40M38 50.5V36M56 52.5V38"/><ellipse cx="17.5" cy="55" rx="3" ry="2.3"/><ellipse cx="35.5" cy="51" rx="3" ry="2.3"/><ellipse cx="53.5" cy="53" rx="3" ry="2.3"/></svg>Tabs over Score</label>
+        </div>
+      </fieldset>
+      <fieldset class="shows">
+        <label><input type="checkbox" id="song-scroll"> Scroll</label>
+      </fieldset>
       </div>
 
       <div id="page-io" class="page">

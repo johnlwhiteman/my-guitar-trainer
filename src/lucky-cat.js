@@ -16,24 +16,8 @@ const WRITING = [
 const stops = (...list) => list.map(([offset, colour]) => svg('stop', { offset, 'stop-color': colour }));
 
 /** Polished gold: bright where the light falls, dark towards the edge, and a glow back at the rim. */
-export const gold = (id, cx, cy, r) => svg('radialGradient', { id, gradientUnits: 'userSpaceOnUse', cx, cy, r },
+const gold = (id, cx, cy, r) => svg('radialGradient', { id, gradientUnits: 'userSpaceOnUse', cx, cy, r },
   ...stops([0, '#fff6c4'], [0.14, '#ffdf6b'], [0.4, '#efb321'], [0.66, '#c47d0c'], [0.86, '#8a4d05'], [0.95, '#c98a1c'], [1, '#e8b63c']));
-
-/** An acoustic guitar with its neck to the left, and the paw that holds that. */
-const drawGuitar = (paint, line) => {
-  const bouts = (grow, fill) => [[-16, 31, 35], [36, 45, 48]].map(([cx, rx, ry]) => svg('ellipse', { cx, rx: rx + grow, ry: ry + grow, fill }));
-  return [
-    svg('g', { transform: 'translate(246 266) rotate(15)' },
-      ...bouts(4, '#2c0d04'), ...bouts(0, '#7d2410'), ...bouts(-7, '#c9552b'),
-      svg('circle', { cx: 2, r: 15, fill: '#f3d9a4' }), svg('circle', { cx: 2, r: 12, fill: '#1c0a04' }),
-      svg('path', { d: 'M-12 -8 H-152 L-184 -12 V12 L-152 8 H-12 Z', fill: '#3b1d0e', stroke: '#1c0a04', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }),
-      svg('path', { d: 'M-34 -7V7M-56 -7V7M-80 -7V7M-106 -7V7M-134 -7V7', stroke: '#e8dcc0', 'stroke-width': 2 }),
-      svg('rect', { x: 44, y: -16, width: 9, height: 32, rx: 2, fill: '#2c0d04' }),
-      svg('path', { d: 'M-160 -4H48M-160 0H48M-160 4H48', stroke: '#fff6dc', 'stroke-width': 1.2 })),
-    svg('path', { d: 'M118 222 C124 208 146 208 152 222 C156 236 150 250 136 251 C120 251 113 238 118 222 Z', ...line, fill: paint('hand') }),
-    ...['M126 249 V238', 'M136 251 V239', 'M146 248 V238'].map((d) => svg('path', { ...LINE, d, stroke: RED, 'stroke-width': 3 })),
-  ];
-};
 
 let count = 0;
 
@@ -42,11 +26,8 @@ export class LuckyCat {
   static sound = 'bamboo';
   #arm;
   #paw;
-  #guitar;
 
-  /** guitar gives it one to strum, in place of its coin. It is held for the right hand unless leftHanded. */
-  constructor(container, { guitar = false, leftHanded = false } = {}) {
-    this.#guitar = guitar;
+  constructor(container) {
     const id = `cat-${++count}`; // Keeps the gradients of two cats apart
     const paint = (part) => `url(#${id}-${part})`;
     const line = { ...LINE, stroke: EDGE, 'stroke-width': 2 };
@@ -75,7 +56,7 @@ export class LuckyCat {
       svg('path', { d: 'M168 196 C182 190 200 198 206 210 C210 220 204 230 194 231 C180 232 164 226 161 214 C160 205 162 199 168 196 Z', ...line, fill: paint('hand') }),
       claws('M203 209 Q196 209 191 206 M205 218 Q197 218 191 215 M200 227 Q193 226 188 223'),
     ];
-    const picture = svg('svg', { viewBox: '0 0 440 340', role: 'img', 'aria-label': guitar ? 'Lucky cat playing a guitar' : 'Lucky cat waving to the beat' },
+    const picture = svg('svg', { viewBox: '0 0 440 340', role: 'img', 'aria-label': 'Lucky cat waving to the beat' },
       svg('defs', {},
         gold(`${id}-head`, 190, 72, 106),
         gold(`${id}-body`, 176, 196, 172),
@@ -106,7 +87,7 @@ export class LuckyCat {
 
       // The still arm, its shoulder under the bib
       ...[[EDGE, 37], ['#a5650a', 33.5], ['#d9981a', 26], ['#f6c945', 15], ['#fff3b8', 4]]
-        .map(([stroke, width]) => svg('path', { ...LINE, d: guitar ? 'M176 168 Q112 206 134 232' : 'M180 166 Q142 190 178 212', stroke, 'stroke-width': width })),
+        .map(([stroke, width]) => svg('path', { ...LINE, d: 'M180 166 Q142 190 178 212', stroke, 'stroke-width': width })),
 
       // Bib and collar
       svg('path', { d: 'M162 154 C172 182 196 204 224 211 C250 204 272 182 282 154 Z', fill: paint('bib'), stroke: '#074a27', 'stroke-width': 1.5, 'stroke-linejoin': 'round' }),
@@ -140,15 +121,10 @@ export class LuckyCat {
         svg('path', { d: 'M140 322 C136 306 148 296 164 296 C182 296 193 306 191 324 Q166 331 140 322 Z', ...line, fill: paint('foot') }),
         claws('M150 312 V324 M160 313 V326 M170 313 V327'))),
 
-      ...(guitar ? drawGuitar(paint, line) : coin),
+      ...coin,
       ...this.#arm,
-      ...(guitar ? [] : [svg('circle', { cx: 275, cy: 208, r: 23, fill: paint('body') })]), // Blends the shoulder into the body
+      svg('circle', { cx: 275, cy: 208, r: 23, fill: paint('body') }), // Blends the shoulder into the body
       this.#paw);
-    if (guitar && !leftHanded) { // Turned around, as the arm that moves is its left one
-      const all = svg('g', { transform: 'translate(444 0) scale(-1 1)' });
-      all.append(...[...picture.children].filter(({ localName }) => localName !== 'defs'));
-      picture.append(all);
-    }
     container.append(picture);
   }
 
@@ -158,12 +134,6 @@ export class LuckyCat {
 
   /** Puts the arm in a place: down is how far it has swung forward, 0 being straight up and 1 all the way down. */
   swing(down) {
-    if (this.#guitar) {
-      const [x, y] = [288 - 20 * down, 228 + 74 * down]; // Across the strings
-      for (const part of this.#arm) part.setAttribute('d', `M276 178 Q${352 - 8 * down} ${206 + 44 * down} ${x} ${y}`);
-      this.#paw.setAttribute('transform', `translate(${x} ${y}) rotate(-60) scale(0.95)`);
-      return;
-    }
     // Seen from the front, an arm swinging towards you looks shorter, and its
     // paw nearer and tipped over
     const angle = (4 + 88 * down) * DEGREES;

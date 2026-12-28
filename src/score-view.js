@@ -4,7 +4,7 @@ import { signsOf } from './key.js';
 import { LOWEST_LINE, clefOf } from './score.js';
 import { svg } from './svg.js';
 
-const SPACE = 8; // Between two lines of the staff
+export const SPACE = 8; // Between two lines of the staff
 const STEM = 3.5 * SPACE;
 const HEAD = 9.4; // The width of a notehead
 const BEAM = 4; // How thick a beam is, and
@@ -32,12 +32,11 @@ export const keyWidth = ({ key }) => (key && signsOf(key).length ? signsOf(key).
  * the middle of its notes; edge(column), its left side; bars, as [{ x, bar }]; width;
  * lead, the room for the clef; and signature, if it goes on this line.
  */
-export function drawScore(tab, music, { from, to }, { x, edge, bars, width, signature }) {
+export function drawScore(tab, music, { from, to }, { x, edge, bars, width, signature, extent = null }) {
   const parts = [];
   const { clef } = clefOf(tab);
   // Room to write in, a few ledger lines either way
-  let highest = -SPACE * 3.5;
-  let lowest = SPACE * 8.25;
+  let { highest, lowest } = extent ?? { highest: -SPACE * 3.5, lowest: SPACE * 8.25 };
   const reach = (y) => {
     highest = Math.min(highest, y - 4);
     lowest = Math.max(lowest, y + 4);

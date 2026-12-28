@@ -24,7 +24,9 @@ export function orderOf(count, first = 0) {
 export function writeExercise(ready, { run, steps, root, rhythm, bars, bpm }) {
   const each = Number(rhythm);
   const inBar = BEATS * each;
-  const first = Math.max(0, run.findIndex(({ step }) => step === 0));
+  // From the root, unless most of it is under that
+  const lowest = run.findIndex(({ step }) => step === 0);
+  const first = lowest > 0 && lowest <= run.length / 2 ? lowest : 0;
   const order = orderOf(run.length, first);
   const count = bars.length || Math.ceil(order.length / inBar);
   const total = count * inBar;

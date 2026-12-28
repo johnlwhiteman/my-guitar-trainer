@@ -52,6 +52,6 @@ test('writes one for another tuning or capo, so that it sounds the same', () => 
     assert.deepEqual(midis(tab), midis(made.mine.hard));
     assert.deepEqual([tab.tuning, tab.capo], [choice.tuning, choice.capo]);
   }
-  assert.equal(mineAt(made, { version: 'hard', transpose: 0, tuning: 'standard', capo: 3 }).columns[0].chord, 'A');
+  assert.equal(mineAt(made, { version: 'hard', transpose: 0, tuning: 'standard', capo: 3 }).columns[0].chord, 'C'); // It is called as it sounds
   assert.equal(mineAt(made, { version: 'hard', transpose: 0, tuning: 'standard', capo: 9 }), null); // It is too low for that
 });

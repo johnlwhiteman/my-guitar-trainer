@@ -36,8 +36,8 @@ export function transposed(tab, semitones) {
 }
 
 /**
- * The tab as it is played with another tuning or capo to sound the same, or null if it cannot be. The key stays, and
- * chords are called by their shapes there.
+ * The tab as it is played with another tuning or capo to sound the same, or null if it cannot be. The key and the
+ * names of the chords stay.
  */
 export function refretted(tab, { tuning, capo }) {
   if (tuning === tab.tuning && capo === tab.capo) return tab;
@@ -50,9 +50,8 @@ export function refretted(tab, { tuning, capo }) {
   if (found.size < events.length) return null;
   const columns = tab.columns.map((column, time) => {
     if (column.bar) return column;
-    const chord = column.chord ? { chord: movedName(column.chord, tab.capo - capo) } : {};
     const frets = found.get(time);
-    if (!frets) return { ...column, ...chord };
+    if (!frets) return column;
     // From the highest, so that each keeps what is written with it
     const open = tabInstrument(after).strings.map(({ midi }) => midi + capo);
     const left = column.cells.flatMap((cell, string) => (typeof cell?.fret === 'number' ? [{ cell, midi: pitchOf(tab, cell, string) }] : []));
@@ -62,7 +61,7 @@ export function refretted(tab, { tuning, capo }) {
       return { ...cell, fret, ...(cell.wrap === '<' ? { wrap: '' } : {}) }; // A harmonic is only where it was
     });
     column.cells.forEach((cell, string) => { if (cell && typeof cell.fret !== 'number' && !cells[string]) cells[string] = cell; });
-    return { ...column, ...chord, cells };
+    return { ...column, cells };
   });
   return { ...after, columns };
 }

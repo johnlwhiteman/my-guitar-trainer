@@ -1,5 +1,5 @@
-// The scale editor: shows and plays every scale all over the neck and in each position, and makes new ones from them or
-// from nothing.
+// The scale editor: shows and plays every scale all over the neck, and makes new ones from them or
+// from nothing, by their notes or as a tab.
 
 import { ask } from './ask.js';
 import { Fretboard } from './fretboard.js';
@@ -7,16 +7,17 @@ import { INSTRUMENTS } from './instruments.js';
 import { noteName } from './notes.js';
 import { say } from './notice.js';
 import { SCALE_NAME, cleanName } from './own.js';
-import { drawScaleShape } from './scale-shape.js';
 import { ScaleSound } from './scale-sound.js';
-import { OWN_SCALES, SCALE_GENRES, degreeNames, findScale, groupScales, namesOf, ownScale, placesFor, positionsOf } from './scales.js';
+import { ScaleTab } from './scale-tab.js';
+import { fitted, notesOf, padded, stepsOf, textOf, withStep, withoutStep, writeScale } from './scale-writing.js';
+import { OWN_SCALES, SCALE_GENRES, degreeNames, findScale, groupScales, namesOf, ownScale, placesFor } from './scales.js';
 import { makeStepper } from './stepper.js';
+import { fromText, tabInstrument } from './tab.js';
 import { fillList, fillPicks, setUpIcons, setUpName } from './toolbar.js';
 
 const $ = (id) => document.getElementById(id);
 
 const ROOTS = ['C', 'C♯ / D♭', 'D', 'D♯ / E♭', 'E', 'F', 'F♯ / G♭', 'G', 'G♯ / A♭', 'A', 'A♯ / B♭', 'B'];
-const EVERYWHERE = 'all';
 
 /** Fills in the choices that this and the practice of scales have in common, whose ids begin with id. */
 export function fillScaleChoices(id) {
@@ -32,20 +33,6 @@ export function listScales(id, own, { isOn, act }) {
   fillPicks($(`${id}-list`), groups.length ? groups.flatMap(([name, scales]) => [
     { tag: 'h3', text: name }, ...scales.map((scale) => ({ tag: 'button', text: scale.name, on: isOn(scale), act: (event) => act(scale, event) })),
   ]) : [{ tag: 'p', text: none }]);
-}
-
-/** Lists the positions that a scale has, and chooses one, or the whole neck if it is not there. Returns which it is. */
-export function fillPositions(select, positions, wanted) {
-  const option = ({ id, name }) => new Option(name, id);
-  const group = (label, all) => {
-    const box = Object.assign(document.createElement('optgroup'), { label });
-    box.append(...all.map(option));
-    return all.length ? [box] : [];
-  };
-  select.replaceChildren(new Option('Whole Fretboard', EVERYWHERE),
-    ...group('Positions', positions.filter(({ threes }) => !threes)), ...group('Three Notes on Each String', positions.filter(({ threes }) => threes)));
-  select.value = positions.some(({ id }) => id === wanted) ? wanted : EVERYWHERE;
-  return select.value;
 }
 
 /**
@@ -73,16 +60,27 @@ export class ScaleView {
   #board = new Fretboard($('scale-board'), { onPlay: ({ string, fret }) => this.#pluck(string, fret) });
   #scale = null; // One of SCALES or of the user's own, or null for a new one
   #steps = []; // As they are now
+  #writing; // The tab under the fretboard, a ScaleTab
+  #kept = ''; // The text of it when it was opened or saved, to tell whether it was changed
+  #setUp = null; // What it was written for: { key, root }
   #showPitch;
 
   /**
    * store has own, an Own; board(), which is the instrument in use here, from setUp(); chosen(), which is { scale, root,
-   * position, label, capo }, and choose(changes) for that and for { instrument, tuning }; tuningOptions(ready); sound(); and
-   * look(), as { skin, reversed, leftHanded }.
+   * label, capo }, and choose(changes) for that and for { instrument, tuning }; tuningOptions(ready); sound(); and
+   * look(), as { skin, reversed, leftHanded }; and zoom(), how large to draw.
    */
   constructor(player, store) {
     this.#store = store;
-    this.#sound = new ScaleSound(player, { sound: () => store.sound(), onPlace: (place) => this.#board.sound(place && this.#named(place)), onProblem: say });
+    this.#sound = new ScaleSound(player, { sound: () => store.sound(), onPlace: (place) => {
+      this.#board.sound(place && this.#named(place));
+      this.#writing.follow(place?.column ?? null);
+    }, onProblem: say });
+    this.#writing = new ScaleTab({ zoom: () => store.zoom(), onChange: (tab, steps) => {
+      this.#sound.stop();
+      this.#steps = steps;
+      this.#draw();
+    } });
     fillScaleChoices('scale');
     const change = (changes) => {
       this.#sound.stop();
@@ -94,7 +92,6 @@ export class ScaleView {
     choose('scale-instrument', (instrument) => ({ instrument }));
     choose('scale-tuning', (tuning) => ({ tuning }));
     choose('scale-root', (root) => ({ root: Number(root) }));
-    choose('scale-position', (position) => ({ position }));
     choose('scale-label', (label) => ({ label }));
     $('scale-genre').addEventListener('change', () => this.#list());
     $('scale-search').addEventListener('input', () => this.#list());
@@ -118,8 +115,10 @@ export class ScaleView {
   }
 
   open() {
-    if (!this.#changed) this.#scale = findScale(this.#store.chosen().scale, this.#own) ?? findScale('major-and-minor-major');
-    if (!this.#changed || !this.#steps.length) this.#steps = [...this.#scale.steps];
+    if (!this.#changed) {
+      this.#scale = findScale(this.#store.chosen().scale, this.#own) ?? findScale('major-and-minor-major');
+      this.#begin(this.#scale.steps);
+    }
     this.#showName();
     this.#draw();
     $('scale-search').focus();
@@ -129,9 +128,14 @@ export class ScaleView {
     this.#sound.stop();
   }
 
-  /** Plays the scale where it is shown. */
+  /** Plays the scale as it is written. */
   pressSpace() {
-    this.#sound.play(this.#shown.run);
+    this.#sound.play(notesOf(this.#writing.tab, this.#store.chosen().root));
+  }
+
+  /** Draws it as large as it is to be now. */
+  redraw() {
+    this.#writing.redraw();
   }
 
   get #own() {
@@ -142,14 +146,56 @@ export class ScaleView {
     return cleanName($('scale-name').value, SCALE_NAME);
   }
 
-  /** Whether there are other notes than when it was opened. */
+  /** Whether it is another than when it was opened. */
   get #changed() {
-    return this.#steps.length > 0 && String(this.#steps) !== String(this.#scale?.steps ?? [0]);
+    return this.#setUp !== null && textOf(this.#writing.tab) !== this.#kept;
   }
 
-  get #shown() {
-    const { root, position } = this.#store.chosen();
-    return placesFor(this.#store.board(), this.#steps, root, position);
+  // ---------- As a tab ----------
+
+  /** What the tab is written for. */
+  get #now() {
+    const { id, tuning, capo, frets } = this.#store.board();
+    const { root } = this.#store.chosen();
+    return { key: `${id} ${tuning} ${capo} ${frets} ${root}`, root };
+  }
+
+  /** Whether the tab is only the scale in its first position. Otherwise the user has changed it, and it is left as it is where it can be. */
+  #isPlain(root) {
+    const { tab } = this.#writing;
+    return textOf(tab) === textOf(writeScale(tabInstrument(tab), stepsOf(tab, root), root));
+  }
+
+  /** Writes out a scale, as it was saved if it was. */
+  #begin(steps) {
+    const ready = this.#store.board();
+    const { root } = this.#store.chosen();
+    this.#steps = [...steps];
+    this.#setUp = this.#now;
+    this.#writing.show(this.#saved(ready, root) ?? writeScale(ready, steps, root), root);
+    this.#kept = textOf(this.#writing.tab);
+  }
+
+  #saved(ready, root) {
+    if (!this.#scale?.tab) return null;
+    try {
+      return fitted({ ...padded(fromText(this.#scale.tab)), frets: ready.frets }, this.#scale.root, ready, this.#scale.steps, root);
+    } catch {
+      return null; // It is damaged
+    }
+  }
+
+  /** Writes it for another root, instrument, tuning or capo, if there is one now. */
+  #follow() {
+    const now = this.#now;
+    if (now.key === this.#setUp.key) return;
+    const ready = this.#store.board();
+    const { tab } = this.#writing;
+    const [wasChanged, from] = [this.#changed, this.#setUp.root];
+    const moved = this.#isPlain(from) ? null : fitted(tab, from, ready, this.#steps, now.root);
+    this.#setUp = now;
+    this.#writing.show(moved ?? writeScale(ready, this.#steps, now.root), now.root);
+    this.#kept = wasChanged ? '' : textOf(this.#writing.tab);
   }
 
   /** What to write on each note, by its step. */
@@ -175,7 +221,7 @@ export class ScaleView {
   async #take(scale) {
     this.#sound.stop();
     this.#scale = scale;
-    this.#steps = [...(scale?.steps ?? [0])];
+    this.#begin(scale?.steps ?? [0]);
     if (scale) this.#store.choose({ scale: scale.id });
     this.#showName();
     this.#draw();
@@ -208,9 +254,11 @@ export class ScaleView {
   }
 
   #toggle(step) {
-    this.#sound.stop();
-    this.#steps = this.#steps.includes(step) ? this.#steps.filter((other) => other !== step) : [...this.#steps, step].sort((a, b) => a - b);
-    this.#draw();
+    const { root } = this.#store.chosen();
+    const { tab } = this.#writing;
+    const isIn = this.#steps.includes(step);
+    const steps = isIn ? this.#steps.filter((other) => other !== step) : [...this.#steps, step].sort((a, b) => a - b);
+    this.#writing.change(this.#isPlain(root) ? writeScale(this.#store.board(), steps, root) : (isIn ? withoutStep : withStep)(tab, root, step));
   }
 
   /** Whether a scale that was changed can be left, asking if it was. */
@@ -228,15 +276,22 @@ export class ScaleView {
       if (given.answer !== 'create') return false;
       name = cleanName(given.name, SCALE_NAME);
     }
-    return this.#keep(name, this.#steps);
+    return this.#keep(name, this.#made);
   }
 
-  async #keep(name, steps) {
+  /** What is to be saved of it as it is now. */
+  get #made() {
+    const { root } = this.#store.chosen();
+    return { steps: [...this.#steps], ...(this.#isPlain(root) ? {} : { tab: textOf(this.#writing.tab), root }) };
+  }
+
+  /** made is { steps, tab, root }. */
+  async #keep(name, made) {
     const { own } = this.#store;
     const old = this.#scale?.own ? this.#scale.name : name;
     if (!name || (name.toLowerCase() !== (this.#scale?.own ? old.toLowerCase() : null) && own.hasScale(name) && !await this.#mayReplace(name))) return false;
-    await own.saveScale({ name, steps: [...steps] }, old);
-    this.#take(ownScale({ name, steps }));
+    await own.saveScale({ name, ...made }, old);
+    this.#take(ownScale({ name, ...made }));
     return true;
   }
 
@@ -249,12 +304,10 @@ export class ScaleView {
   async #takeName() {
     const name = this.#typedName;
     if (!this.#scale?.own || name === this.#scale.name) return;
-    const steps = this.#steps; // Which may still be to be saved
-    if (!await this.#keep(name, this.#scale.steps)) this.#showName();
-    else if (String(steps) !== String(this.#steps)) {
-      this.#steps = steps;
-      this.#draw();
-    }
+    const tab = this.#changed ? this.#writing.tab : null; // Which is still to be saved
+    const { steps, tab: text, root } = this.#scale;
+    if (!await this.#keep(name, { steps, ...(text ? { tab: text, root } : {}) })) this.#showName();
+    else if (tab) this.#writing.change(tab);
   }
 
   async #remove() {
@@ -280,43 +333,19 @@ export class ScaleView {
 
   #draw() {
     const ready = this.#store.board();
-    const { root, position, label } = this.#store.chosen();
+    const { root, label } = this.#store.chosen();
     $('scale-instrument').value = ready.id;
     $('scale-tuning').replaceChildren(...this.#store.tuningOptions(ready));
     $('scale-tuning').value = ready.tuning;
     $('scale-root').value = root;
     $('scale-label').value = label;
-    const positions = positionsOf(ready, this.#steps, root);
-    const chosen = fillPositions($('scale-position'), positions, position);
     this.#drawNotes(root);
     const { skin, reversed, leftHanded } = this.#store.look();
     this.#board.show(ready, skin, { reversed, flipped: leftHanded });
-    this.#board.mark(this.#shown.places.map((place) => this.#named(place)));
+    this.#follow();
+    this.#board.mark(placesFor(ready, this.#steps, root).places.map((place) => this.#named(place)));
     this.#board.sound(null);
     this.#showPitch();
-    const draw = ({ id, name, places }) => {
-      const button = Object.assign(document.createElement('button'), { type: 'button', className: 'way-pick' });
-      button.setAttribute('aria-pressed', String(id === chosen));
-      button.append(Object.assign(document.createElement('b'), { textContent: name }), drawScaleShape(places, ready.strings.length, { leftHanded, capo: ready.capo }));
-      button.addEventListener('click', ({ detail }) => {
-        if (detail > 1) return;
-        this.#store.choose({ position: id });
-        this.#draw();
-        this.pressSpace();
-      });
-      const box = Object.assign(document.createElement('div'), { className: 'way' });
-      box.append(button);
-      return box;
-    };
-    $('scale-positions').replaceChildren(...[['Positions', false], ['Three Notes on Each String', true]].flatMap(([title, isThrees]) => {
-      const some = positions.filter(({ threes }) => threes === isThrees);
-      if (!some.length) return [];
-      const group = Object.assign(document.createElement('div'), { className: 'ways' });
-      group.setAttribute('role', 'group');
-      group.setAttribute('aria-label', title);
-      group.append(...some.map(draw));
-      return [Object.assign(document.createElement('h3'), { textContent: title }), group];
-    }));
     this.#list();
     this.#showButtons();
   }

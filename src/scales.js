@@ -18,7 +18,8 @@ export const SCALES = GROUPS.flatMap(([group, scales]) => scales.map(([name, ste
 export const SCALE_GENRES = [...new Set(SCALES.flatMap(({ genres }) => genres))].sort();
 export const OWN_SCALES = 'My Custom Scales';
 
-export const ownScale = ({ name, steps }) => ({ id: `own:${name}`, name, steps, own: true, group: OWN_SCALES, genres: [], also: '' });
+/** One of the user's own in the same form, with tab, how it was written out, as text, and root, where that is from, if it was changed. */
+export const ownScale = ({ name, steps, tab, root }) => ({ id: `own:${name}`, name, steps, tab, root, own: true, group: OWN_SCALES, genres: [], also: '' });
 /** The scale with an id, out of these and the user's own, or null. */
 export const findScale = (id, own = []) => [...own, ...SCALES].find((scale) => scale.id === id) ?? null;
 
@@ -130,13 +131,21 @@ function perString({ strings }, steps, root, first, count) {
   const places = [];
   let midi = strings.at(-1).midi + first;
   for (let string = strings.length - 1; string >= 0; string--) {
+    // Where a string is not higher than the last, each begins over the same fret
+    if (!climbs({ strings })) midi = strings[string].midi + first;
     for (let n = 0; n < count; midi++) {
       if (!steps.includes(stepOf(midi, root))) continue;
       places.push({ string, fret: midi - strings[string].midi, midi, step: stepOf(midi, root) });
       n++;
     }
   }
-  return places;
+  return upward(places);
+}
+
+/** From the lowest note, each once. */
+function upward(places) {
+  const seen = new Set();
+  return places.toSorted((a, b) => a.midi - b.midi).filter(({ midi }) => !seen.has(midi) && seen.add(midi));
 }
 
 const span = (places) => Math.max(...places.map(({ fret }) => fret)) - Math.min(...places.map(({ fret }) => fret)) + 1;
@@ -175,33 +184,59 @@ function windows(ready, steps, root) {
 
 const known = new Map();
 
+const ALL = 'all'; // Strings, or places on the neck
+const MOST_STRINGS = 4; // To choose, next to each other
+
+/** Which strings there are to choose, from the thickest: lists of { id, strings }, by how many, each strings being their numbers in setUp(). */
+export function stringSets({ strings }) {
+  return Array.from({ length: Math.min(MOST_STRINGS, strings.length - 1) }, (_, i) => i + 1).map((count) => (
+    Array.from({ length: strings.length - count + 1 }, (_, i) => strings.length - i - 1).map((low) => ({
+      id: `${low - count + 1}-${low}`, strings: Array.from({ length: count }, (_, i) => low - i),
+    }))));
+}
+
+/** The first and last of the strings chosen, by an id from stringSets(), or all of them. */
+function rangeOf(strings, id) {
+  const [, from, to] = /^(\d+)-(\d+)$/.exec(id) ?? [];
+  return to && Number(from) <= Number(to) && Number(to) < strings.length ? [Number(from), Number(to)] : [0, strings.length - 1];
+}
+
 /**
  * The ways to play a scale in one place on the neck, as { id, name, places }, from the lowest note up. There are five
- * positions, of which the first has the root under it on the thickest string, and for a scale of seven notes, seven with
- * three notes on each string. instrument is from setUp(), and frets are counted from its capo.
+ * positions, of which the first has the root under it on the thickest string. each is how many notes to play on every
+ * string, or 0 for as many as are under the hand: there is then a position from every note of the scale. strings is an id
+ * from stringSets(), or 'all'. instrument is from setUp(), and frets are counted from its capo.
  */
-export function positionsOf(instrument, steps, root) {
+export function positionsOf(instrument, steps, root, { strings = ALL, each = 0 } = {}) {
   const ready = neckOf(instrument);
-  const key = `${ready.strings.map(({ midi }) => midi)} ${ready.frets} ${steps} ${root}`;
-  if (!known.has(key)) known.set(key, findPositions(ready, steps, root));
+  const [from, to] = rangeOf(ready.strings, strings);
+  const key = `${ready.strings.map(({ midi }) => midi)} ${ready.frets} ${steps} ${root} ${each} ${from} ${to}`;
+  if (!known.has(key)) known.set(key, each ? findEach(ready, steps, root, each, [from, to]) : findPositions(ready, steps, root)
+    .map((one) => ({ ...one, places: one.places.filter(({ string }) => string >= from && string <= to) })).filter(({ places }) => places.length));
   return known.get(key);
+}
+
+/** Gives each its name, once it is as low on the neck as it goes. */
+const lay = (all, frets) => all.flatMap((places, i) => {
+  const settled = places && settle(places, frets);
+  return settled ? [{ id: `${i + 1}`, name: `Position ${i + 1}`, places: settled }] : [];
+});
+
+function findEach({ strings, frets }, steps, root, each, [from, to]) {
+  const some = strings.slice(from, to + 1);
+  const start = stepOf(root, some.at(-1).midi % 12);
+  return lay(steps.map((step) => perString({ strings: some }, steps, root, start + step + 12, each).map((place) => ({ ...place, string: place.string + from }))), frets);
 }
 
 function findPositions(ready, steps, root) {
   const { strings, frets } = ready;
   const start = stepOf(root, strings.at(-1).midi % 12);
-  const lay = (all, what) => all.flatMap((places, i) => {
-    const settled = places && settle(places, frets);
-    return settled ? [{ id: `${what}${i + 1}`, name: `Position ${i + 1}`, threes: what === 'three-', places: settled }] : [];
-  });
   if (!climbs(ready)) { // Whatever is under the hand
     const five = [0, 2, 4, 7, 9].map((more) => {
       const low = (start + more) % 12;
-      const seen = new Set();
-      return everywhere(ready, steps, root).filter(({ fret }) => fret >= low && fret < low + NARROW)
-        .sort((a, b) => a.midi - b.midi).filter(({ midi }) => !seen.has(midi) && seen.add(midi));
+      return upward(everywhere(ready, steps, root).filter(({ fret }) => fret >= low && fret < low + NARROW));
     }).filter((places) => places.length);
-    return lay(five, '');
+    return lay(five, frets);
   }
   const twos = steps.length === 5 ? steps.map((step) => perString(ready, steps, root, start + step + 12, 2)) : [];
   let five = twos;
@@ -212,14 +247,29 @@ function findPositions(ready, steps, root) {
     const first = all.indexOf(all.reduce((a, b) => (away(b) < away(a) ? b : a)));
     five = [...all.slice(first), ...all.slice(0, first)].map(({ places }) => places);
   }
-  const threes = steps.length === 7 ? steps.map((step) => perString(ready, steps, root, start + step + 12, 3)) : [];
-  return [...lay(five, ''), ...lay(threes, 'three-')];
+  return lay(five, frets);
 }
 
-/** The places for a choice of position, which may not be there for every scale: { places, run }, run being what is played, from the lowest. */
-export function placesFor(ready, steps, root, position) {
-  const all = positionsOf(ready, steps, root);
-  const chosen = all.find(({ id }) => id === position);
-  if (chosen) return { places: chosen.places, run: chosen.places };
-  return { places: everywhere(neckOf(ready), steps, root), run: all[0]?.places ?? [] };
+/** A scale over the whole neck, from its lowest note to its highest, going along the strings and over to the next evenly. */
+function along(places, frets) {
+  const [low, high] = [Math.min(...places.map(({ midi }) => midi)), Math.max(...places.map(({ midi }) => midi))];
+  const away = ({ midi, fret }) => Math.abs(fret - ((midi - low) / (high - low || 1)) * frets);
+  return upward(places.toSorted((a, b) => away(a) - away(b)));
+}
+
+/**
+ * The places for a choice of { position, strings, each }, see positionsOf(). position is an id from there, or 'all' for the whole
+ * neck, which there is not with so many notes on each string. Returns { places, run, positions, position, each }: what to show,
+ * what is played, from the lowest, and the positions there are, with those of the choices that this scale has.
+ */
+export function placesFor(ready, steps, root, { position = ALL, strings = ALL, each = 0 } = {}) {
+  const positions = positionsOf(ready, steps, root, { strings, each });
+  if (each && !positions.length) return placesFor(ready, steps, root, { position, strings });
+  const chosen = positions.find(({ id }) => id === position) ?? (each ? positions[0] : null);
+  if (chosen) return { places: chosen.places, run: chosen.places, positions, position: chosen.id, each };
+  const neck = neckOf(ready);
+  const [from, to] = rangeOf(neck.strings, strings);
+  const places = everywhere(neck, steps, root).filter(({ string }) => string >= from && string <= to);
+  const isAll = to - from === neck.strings.length - 1;
+  return { places, run: isAll ? positions[0]?.places ?? [] : along(places, neck.frets), positions, position: ALL, each };
 }

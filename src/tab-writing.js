@@ -4,7 +4,7 @@
 import { findInstrument } from './instruments.js';
 import { keyName, readKey } from './key.js';
 import { beatMarks } from './tab-time.js';
-import { ABOVE, CHORD_LENGTH, FINGERS, HIDDEN, SIGNATURES, isBlank, lines, newTab, stringNames, tabInstrument, withRoom } from './tab.js';
+import { ABOVE, CHORD_LENGTH, FINGERS, HIDDEN, SIGNATURES, WORD_LENGTH, isBlank, lines, newTab, stringNames, tabInstrument, withRoom } from './tab.js';
 
 const WIDEST = 12; // The most letters from one column to the next
 const WIDTH = 78; // Letters across a page, unless there is another width
@@ -40,14 +40,20 @@ function spacingOf(tab) {
   return Math.min(WIDEST, Math.max(2, ...gaps, ...signs));
 }
 
+/** How many letters apart the columns of a bar must be for each word to end before the next. */
+function roomForWords(columns) {
+  const words = columns.flatMap(({ word }, i) => (word ? [{ i, length: word.length }] : []));
+  return Math.min(WIDEST, Math.max(0, ...words.map(({ i, length }, k) => Math.ceil((length + 1) / ((words[k + 1]?.i ?? columns.length) - i)))));
+}
+
 /**
  * A tab as text: { title, about, systems, legend, places }, each a list of lines but
  * the title. places says where each system has its columns, or null for a heading:
  * { from, to, at, width }, in letters, at being the middle of each column. least is
- * the fewest letters from one column to the next, and counted whether to write the beats
- * over the strings.
+ * the fewest letters from one column to the next, counted whether to write the beats
+ * over the strings, and worded whether to write what is sung under them.
  */
-export function writeTab(tab, name, across = WIDTH, least = 2, counted = false) {
+export function writeTab(tab, name, across = WIDTH, least = 2, counted = false, worded = true) {
   const instrument = tabInstrument(tab);
   // The highest is only in small letters to tell it from another of the same name
   const capital = (n) => n[0].toUpperCase() + n.slice(1);
@@ -79,12 +85,12 @@ export function writeTab(tab, name, across = WIDTH, least = 2, counted = false) 
       places.push(null);
     }
     let rows = null;
-    const begin = () => { rows = { above: '', fingers: '', chords: '', beats: '', strings: names.map(() => ''), from: null, at: [] }; };
+    const begin = () => { rows = { above: '', fingers: '', chords: '', beats: '', words: '', strings: names.map(() => ''), from: null, at: [] }; };
     const end = () => {
       if (!rows?.strings[0]) return;
       const over = [rows.chords, rows.fingers, rows.above, rows.beats].filter((row) => row.trim()).map((row) => `${' '.repeat(margin + 1)}${row}`.trimEnd());
       places.push({ from: rows.from, to: rows.from + rows.at.length - 1, at: rows.at, width: margin + 1 + rows.strings[0].length });
-      systems.push([...over, ...rows.strings.map((row, i) => `${names[i].padEnd(margin)}|${row}`)]);
+      systems.push([...over, ...rows.strings.map((row, i) => `${names[i].padEnd(margin)}|${row}`), ...(rows.words ? [`${' '.repeat(margin + 1)}${rows.words}`] : [])]);
     };
     const add = (texts, above = [[], []]) => {
       rows.strings = rows.strings.map((row, i) => row + texts[i]);
@@ -112,7 +118,7 @@ export function writeTab(tab, name, across = WIDTH, least = 2, counted = false) 
       let [start, stop] = [i, i];
       while (start > from && !tab.columns[start - 1].bar) start--;
       while (stop < to && !tab.columns[stop + 1].bar) stop++;
-      const width = Math.max(least, spacing, 1 + Math.max(1, ...tab.columns.slice(start, stop + 1)
+      const width = Math.max(least, spacing, worded ? roomForWords(tab.columns.slice(start, stop + 1)) : 0, 1 + Math.max(1, ...tab.columns.slice(start, stop + 1)
         .flatMap(({ cells, above }) => [...apart(above).map((signs) => signs.join('').length), ...cells.map((cell) => cellText(cell).length)])));
       // A bar that does not fit goes on a line of its own, if it fits there
       const whole = (stop - i + 1) * width + 4;
@@ -125,6 +131,7 @@ export function writeTab(tab, name, across = WIDTH, least = 2, counted = false) 
       if (first) add(names.map(() => '-'));
       first = false;
       if (column.chord) rows.chords = `${rows.chords.padEnd(rows.strings[0].length)}${rows.chords.length > rows.strings[0].length ? ' ' : ''}${column.chord}`;
+      if (worded && column.word) rows.words = `${rows.words.padEnd(rows.strings[0].length)}${rows.words.length > rows.strings[0].length ? ' ' : ''}${column.word}`;
       for (const { at } of marks[i] ?? []) {
         const start = rows.strings[0].length + Math.round(at * width);
         if (rows.beats.length <= start) rows.beats = `${rows.beats.padEnd(start)}'`;
@@ -182,6 +189,9 @@ const PICKING = /^\s*[pima]{1,4}(?:\s+[pima]{1,4})*\s*$/;
 const SIGNS = /^[\sPpMm.\->nV⊓|]+$/;
 const HEADING = /^\s*(?:\[.+\]|[A-Za-z][\w '-]{1,24}\s*\d*:)\s*$/;
 
+/** What is sung, on the line under the strings, which begins to the right of their names. Anything else there is a remark. */
+const wordsOn = (line = '') => (/^\s{2,}\S/.test(line) && /[A-Za-z]/.test(line) && !chordsOn(line).length && !PICKING.test(line) && !SIGNS.test(line) ? [...line.matchAll(/\S+/g)].map(({ 0: name, index: at }) => ({ name, at })) : []);
+
 /** A line of a tab as { label, body, at }, or null if it is something else. */
 function readString(line) {
   const match = STRING.exec(line);
@@ -222,9 +232,10 @@ export function readTab(text, like = {}) {
   if (!runs.length) throw new Error('No tab in text format was found there');
   const height = [6, 4].find((n) => runs.filter(({ strings }) => strings.length % n === 0).length >= runs.length / 2);
   if (!height) throw new Error('Only tabs with six strings, or four for bass and ukulele, can be converted');
-  const systems = runs.filter(({ strings }) => strings.length % height === 0).flatMap(({ strings, above, heading: starts, start }) => (
+  const systems = runs.filter(({ strings }) => strings.length % height === 0).flatMap(({ strings, above, heading: starts, start, end }) => (
     Array.from({ length: strings.length / height }, (_, i) => ({
       strings: strings.slice(i * height, (i + 1) * height), above: i ? [] : above, line: all[start], starts: starts && !i,
+      below: (i + 1) * height === strings.length ? wordsOn(all[end + 1]) : [],
     }))));
 
   const remarks = [];
@@ -306,7 +317,7 @@ const NOTE = /^([tT]?)([(<]?)(\d{1,2}|[xX])([)>]?)/;
 const LINK = { h: 'h', H: 'h', p: 'p', P: 'p', '/': '/', '\\': '\\', '=': '_' };
 
 /** Finds the barlines, and the notes with where they are: { bars, notes, above, end }. */
-function readSystem({ strings, above, line }, most) {
+function readSystem({ strings, above, line, below }, most) {
   // Names of different lengths would put the strings out of step
   const bodies = strings.map(({ body }) => body.replaceAll(' ', '-').replace(/^[|:]/, '|'));
   const end = Math.max(...bodies.map((body) => body.length));
@@ -344,7 +355,7 @@ function readSystem({ strings, above, line }, most) {
   for (const { 0: letters, index } of (rows.fingers ?? '').matchAll(/[pima]+/g)) {
     signs.push(...[...letters].map((sign) => ({ sign, from: index - shift, to: index - shift })));
   }
-  return { bars, notes, signs, chords, end };
+  return { bars, notes, signs, chords, words: below.map(({ name, at }) => ({ name, at: at - shift })), end };
 }
 
 function readNotes(body, most) {
@@ -480,6 +491,12 @@ function toColumns(system, even, unit, height) {
   for (const { name, at } of system.chords) {
     const [nearest] = [...spots].sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at));
     if (nearest && !columns[nearest.column].chord) columns[nearest.column].chord = name.slice(0, CHORD_LENGTH);
+  }
+  for (const { name, at } of system.words) {
+    const [nearest] = spots.toSorted((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at));
+    if (!nearest) break;
+    const column = columns[nearest.column];
+    column.word = `${column.word ? `${column.word} ` : ''}${name}`.slice(0, WORD_LENGTH);
   }
   return columns;
 }

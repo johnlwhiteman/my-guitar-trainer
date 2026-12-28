@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { movedName } from '../src/chords.js';
 import { newNote, newTab, pitchOf, withCell, withChord } from '../src/tab.js';
-import { TabLibrary } from '../src/tab-library.js';
 import { transposed } from '../src/transpose.js';
 
 const put = (tab, column, string, fret) => withCell(tab, { column, string }, () => newNote(fret));
@@ -31,11 +30,3 @@ test('only the names of chords are moved', () => {
   assert.equal(movedName('C', -1), 'B');
 });
 
-test('a tab that was transcribed goes on being so', async () => {
-  const library = new TabLibrary([], async () => {});
-  await library.save('One', 'a', true);
-  await library.save('one', 'b');
-  await library.rename('one', 'Two');
-  await library.save('Three', 'c');
-  assert.deepEqual(library.tabs, [{ name: 'Three', text: 'c' }, { name: 'Two', text: 'b', transcribed: true }]);
-});

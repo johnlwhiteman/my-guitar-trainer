@@ -4,7 +4,7 @@ import { svg } from './svg.js';
 
 const $ = (id) => document.getElementById(id);
 
-const ICONS = {
+export const ICONS = {
   open: ['Open', 'M3 20V5H9L11 7H19V10M3 20L6 10H22L19 20Z'],
   new: ['New', 'M6 3H14L18 7V21H6ZM14 3V7H18M12 10V18M8 14H16'],
   save: ['Save', 'M4 4H17L20 7V20H4ZM8 4V9H15V4M7 20V13H17V20'],
@@ -108,7 +108,7 @@ export function popUpAt(popover, x, y) {
 }
 
 /**
- * Adds what can be shown to a menu, under a title. items are { id, name, on, act }: on() says whether it is shown now, and
+ * Adds what can be shown to a menu, under a title, or a line if that is null. items are { id, name, on, act }: on() says whether it is shown now, and
  * act() changes that. Returns a function to be called before the menu is seen.
  */
 export function fillShowMenu(menu, items, title = 'Show') {
@@ -121,17 +121,17 @@ export function fillShowMenu(menu, items, title = 'Show') {
     });
     return button;
   });
-  menu.append(Object.assign(document.createElement('h3'), { textContent: title }), ...buttons);
+  menu.append(title ? Object.assign(document.createElement('h3'), { textContent: title }) : document.createElement('hr'), ...buttons);
   return () => buttons.forEach((button, i) => button.setAttribute('aria-checked', String(items[i].on())));
 }
 
-/** Makes a menu of what can be shown, as for fillShowMenu(), come up when part of the page is clicked with the right button. */
-export function setUpMenu(id, area, items) {
-  const update = fillShowMenu($(id), items);
+/** Makes a menu of what can be shown, as for fillShowMenu(), come up when part of the page is clicked with the right button. more has { title, items } to go after that, title being left out for a line. */
+export function setUpMenu(id, area, items, more = []) {
+  const updates = [fillShowMenu($(id), items), ...more.map(({ title, items: others }) => fillShowMenu($(id), others, title ?? null))];
   area.addEventListener('contextmenu', (event) => {
     if (event.target.closest('.tab-tools, .drop, .editor-side')) return;
     event.preventDefault();
-    update();
+    for (const update of updates) update();
     popUpAt($(id), event.clientX, event.clientY);
   });
 }

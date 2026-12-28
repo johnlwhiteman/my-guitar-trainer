@@ -14,6 +14,7 @@ import { KEYS, findKey, moveKey, spelled } from './key.js';
 import { findInstrument, setUp } from './instruments.js';
 import { SONG_KEYS } from './song-keys.js';
 import { readSong } from './songs.js';
+import { findStyle, usualHold } from './styles.js';
 import { FINGERS, newNote, newTab, withChord } from './tab.js';
 import { barBeats } from './tab-time.js';
 import { findFingers, findVoicings } from './voicings.js';
@@ -30,23 +31,46 @@ const HALF = 0.5; // The shortest note there is, in beats
 const LEVELS = { melody: 1, bass: 0.75, inner: 0.5 }; // How loud each is played
 
 /** The finger that plucks a string, from string 1: the ring, middle and index fingers have one each, and the thumb the rest. */
-export const fingerOf = (string) => FINGERS[Math.max(0, 3 - string)];
+const fingerOf = (string) => FINGERS[Math.max(0, 3 - string)];
 
 /** The name of a chord with its root as it is written in a key, such as D♭ in A♭ rather than C♯. */
 export const inKey = (name, key) => name.replace(/^[A-G][♯♭]?/, spelled(60 + findChords(name)[0].tonic, key, false));
 
 const known = new Map(); // Ways to play a chord, by its name and the frets there are
 
-/** Every way to play a chord, by its name. */
-export function waysOf(name, { strings, frets }) {
-  const key = `${name} ${frets} ${strings.map(({ midi }) => midi)}`;
-  if (!known.has(key)) known.set(key, findVoicings(findChords(name)[0], { strings, frets }));
+/** The ways to play a chord, by its name. If fits is given, only those that it is true of. */
+function find(name, { strings, frets }, { id, fits, anyBass } = {}) {
+  const key = `${name} ${frets} ${strings.map(({ midi }) => midi)} ${fits ? id : ''}`;
+  if (!known.has(key)) known.set(key, findVoicings(findChords(name)[0], { strings, frets, fits, anyBass }));
   return known.get(key);
 }
 
-/** The way to play a chord that is nearest to a position. */
-export function shapeAt(name, position, ready) {
-  return waysOf(name, ready).reduce((a, b) => (Math.abs(b.first - position) < Math.abs(a.first - position) ? b : a));
+/** Those that go with one of STYLES at a position, or the usual ones if none do. */
+function waysIn(name, position, ready, style) {
+  const usual = find(name, ready);
+  const { fits } = findStyle(style);
+  if (fits) {
+    const some = find(name, ready, findStyle(style));
+    return some.length ? some : usual;
+  }
+  const hold = position === 0 ? usualHold(name, ready) : null;
+  // Odd ones with open strings give way to the one that everyone plays
+  if (hold === 'open') return usual.filter(({ frets }, i) => i === 0 || !frets.includes(0));
+  const barred = hold ? find(name, ready, findStyle('barre')) : [];
+  if (!barred.length) return usual;
+  const isPart = (way) => barred.some(({ frets }) => way.frets.every((fret, string) => fret === null || fret === frets[string]));
+  return [...barred, ...usual.filter((way) => way.first > barred[0].first || isPart(way))];
+}
+
+/** Every way to play a chord, by its name, with those of a style, and with a barre. */
+export function waysOf(name, ready, style = 'usual') {
+  const all = new Map([find(name, ready), find(name, ready, findStyle('barre')), find(name, ready, findStyle(style))].flat().map((way) => [shapeKey(way), way]));
+  return [...all.values()].sort((a, b) => a.first - b.first);
+}
+
+/** The way to play a chord that is nearest to a position, in one of STYLES. */
+export function shapeAt(name, position, ready, style) {
+  return waysIn(name, position, ready, style).reduce((a, b) => (Math.abs(b.first - position) < Math.abs(a.first - position) ? b : a));
 }
 
 /** How the frets of a way to play a chord are written, from string 1. */
@@ -91,7 +115,7 @@ export function rangeOf(song, { version, position }, guitar) {
 /** The key that a song is in once it is transposed. */
 export const keyAt = (song, { version, transpose }) => moveKey(firstKey(song, version), transpose);
 
-function layOut(song, version, position, moved, shapes, ready) {
+function layOut(song, version, position, moved, shapes, ready, style) {
   const music = readSong(song);
   const key = moveKey(song.key, moved);
   // A few tunings do not reach low enough for every song. What is under them is then played an octave higher
@@ -99,33 +123,27 @@ function layOut(song, version, position, moved, shapes, ready) {
   const notes = music.notes.map((note) => ({ ...note, midi: raise(note.midi + moved) }));
   const chords = music.chords.map((chord) => ({ ...chord, name: inKey(movedName(chord.name, moved), key) }));
   const all = { ...music, notes, chords };
-  return { key, music: all, ...(version === 'simple' ? placeMelody(all, position, ready) : pick(all, position, ready, version, song.signature, shapes)) };
+  return { key, music: all, ...(version === 'simple' ? placeMelody(all, position, ready) : pick(all, position, ready, version, song.signature, shapes, style)) };
 }
 
 /**
  * The tab of a song. position is the fret that the first finger is over, or 0 for open strings, transpose how many
- * half steps to play it higher, and shapes the ways chosen to play some chords, by their names, as from shapeKey().
- * guitar is from setUp(). With a capo it sounds the same, but the frets are counted from that, and chords are called by
- * their shapes there. Its columns also have word, the syllable that is sung there, and way, how
+ * half steps to play it higher, and shapes the ways chosen to play some chords, by their names, as from shapeKey(), and style one of STYLES.
+ * guitar is from setUp(). With a capo it sounds the same, and its chords are called the same, but the frets are counted from that and
+ * the shapes of the chords are others. Its columns also have word, the syllable that is sung there, and way, how
  * to play a chord that begins there. Its cells have level, how loud they are.
  */
-export function arrange(song, { version, position, transpose, shapes: chosen = {} }, guitar) {
+export function arrange(song, { version, position, transpose, style, shapes = {} }, guitar) {
   const ready = neckOf(guitar);
-  const { capo } = guitar;
   const moved = startOf(song, version, position, ready) + transpose;
-  const heard = moveKey(song.key, moved);
-  const shapes = Object.fromEntries(Object.entries(chosen).map(([name, shape]) => [capo ? inKey(movedName(name, capo), heard) : name, shape]));
-  const { key, music, sounds, ways = new Map() } = layOut(song, version, position, moved, shapes, ready);
-  const wayAt = ({ start, name }) => ways.get(start) ?? chosenWay(name, position, shapes, ready);
-  return write(song, music, sounds, music.chords.map((chord) => ({ ...chord, way: wayAt(chord), name: shapeName(chord.name, key, capo) })), key, ready, version);
+  const { key, music, sounds, ways = new Map() } = layOut(song, version, position, moved, shapes, ready, style);
+  const wayAt = ({ start, name }) => ways.get(start) ?? chosenWay(name, position, shapes, ready, style);
+  return write(song, music, sounds, music.chords.map((chord) => ({ ...chord, way: wayAt(chord) })), key, ready, version);
 }
 
-/** What a chord is called by its shape with a capo, in a key as it sounds. */
-export const shapeName = (name, key, capo) => (capo ? inKey(movedName(name, -capo), moveKey(key, -capo)) : name);
-
 /** The way chosen to play a chord, or else the nearest to the position. */
-export const chosenWay = (name, position, shapes, ready) => (
-  waysOf(name, ready).find((way) => shapeKey(way) === shapes[name]) ?? shapeAt(name, position, ready));
+export const chosenWay = (name, position, shapes, ready, style) => (
+  waysOf(name, ready, style).find((way) => shapeKey(way) === shapes[name]) ?? shapeAt(name, position, ready, style));
 
 // ---------- The melody by itself ----------
 
@@ -196,7 +214,7 @@ function fitNote(midi, way, bass, position, { strings, frets }, place = null) {
   return best ?? { cost: 40 };
 }
 
-function pick({ notes, chords, bars }, position, ready, version, signature, shapes) {
+function pick({ notes, chords, bars }, position, ready, version, signature, shapes, style) {
   const full = version === 'hard';
   const bar = barBeats({ signature });
   const compound = isCompound(signature);
@@ -209,9 +227,9 @@ function pick({ notes, chords, bars }, position, ready, version, signature, shap
   let rows = null;
   for (const span of spans) {
     const inside = notes.filter(({ start, held }) => !held && start >= span.start && start < span.end);
-    const ways = waysOf(span.chord, ready);
+    const ways = waysOf(span.chord, ready, style);
     const chosen = ways.filter((way) => shapeKey(way) === shapes[span.chord]);
-    const next = (chosen.length ? chosen : ways).map((way) => {
+    const next = (chosen.length ? chosen : waysIn(span.chord, position, ready, style)).map((way) => {
       const bass = way.frets.findLastIndex((fret) => fret !== null);
       const away = position ? Math.abs(way.first - position) * (way.first ? 1.2 : 1.6) : way.first * 0.5;
       const own = away + (bass < 3 ? 2 : 0) + inside.reduce((sum, { midi }) => sum + fitNote(midi, way, bass, position, ready).cost, 0);

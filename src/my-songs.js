@@ -1,18 +1,22 @@
 // Songs that the user has added. Each of their versions is a tab, and there may be one, two or all three.
 
 import { VERSIONS, inKey } from './arrange.js';
-import { findChords } from './chords.js';
+import { findChords, movedName } from './chords.js';
 import { findInstrument } from './instruments.js';
-import { fromText } from './tab.js';
-import { moveKey } from './key.js';
+import { fromText, toText } from './tab.js';
 import { refretted, transposed } from './transpose.js';
 
 const FURTHEST = 12; // Half steps to transpose by
 
 const readMine = (text) => {
   const tab = fromText(text);
-  return { ...tab, frets: findInstrument(tab.instrument).fretRange[1] };
+  return spelledOut(called({ ...tab, frets: findInstrument(tab.instrument).fretRange[1] }, tab.capo));
 };
+
+/** With the names of its chords some half steps higher. In a tab they are called by their shapes, and in a song as they sound. */
+const called = (tab, semitones) => (semitones ? { ...tab, columns: tab.columns.map((column) => (column.chord ? { ...column, chord: movedName(column.chord, semitones) } : column)) } : tab);
+/** One version of a song as the text of a tab, as it is kept. */
+export const textOf = (tab) => toText(called(tab, -tab.capo));
 
 /** A song as from own.added, in the form of those in songs.js, with mine, its tabs by their versions, or null if none can be read. */
 export function makeSong(added) {
@@ -41,8 +45,7 @@ export function movedTab(tab, semitones) {
 /** With its chords spelled as in its key, if it has one. */
 function spelledOut(tab) {
   if (!tab.key) return tab;
-  const key = moveKey(tab.key, -tab.capo); // They are called by their shapes
-  return { ...tab, columns: tab.columns.map((column) => (column.chord && findChords(column.chord).length ? { ...column, chord: inKey(column.chord, key) } : column)) };
+  return { ...tab, columns: tab.columns.map((column) => (column.chord && findChords(column.chord).length ? { ...column, chord: inKey(column.chord, tab.key) } : column)) };
 }
 
 const known = new WeakMap(); // Tabs for other tunings and capos, by the tab that they are of

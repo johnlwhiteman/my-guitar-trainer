@@ -14,7 +14,7 @@ const RING_SECONDS = 4.5; // The longest a struck note may last
 // How notes in a tab are played. Times are in seconds, and pitches in cents
 const PICK = 0.035; // The pluck at the start of a recording, left out of legato notes
 const STRUM = 0.014; // From one string to the next
-const CHORD_STRUM = 0.024; // From one string to the next, for a whole chord by hand
+const CHORD_STRUM = 0.011; // From one string to the next, for a whole chord by hand
 const CHORD_LEVEL = 0.8;
 const vary = (by) => (Math.random() * 2 - 1) * by;
 const BEND = 200; // A whole step
@@ -110,10 +110,12 @@ export class Player {
    * tune, and each comes from its own place, in a small room.
    */
   strum(notes, sound, at, seconds) {
-    let start = at;
+    // All of them are made first, as that may take longer than the hand does
+    const made = notes.map(({ midi }) => this.#noteFor(midi, sound));
+    let start = Math.max(at, this.#context.currentTime + 0.02);
     notes.forEach((note, i) => {
       const across = notes.length > 1 ? i / (notes.length - 1) : 0;
-      this.pluck(note, sound, start, seconds, across);
+      this.pluck(note, sound, start, seconds, across, made[i]);
       // The hand speeds up on its way
       start += CHORD_STRUM * (1.15 - 0.4 * across) * (1 + vary(0.2));
     });
@@ -122,10 +124,11 @@ export class Player {
   /**
    * Plays one note by hand, across being how far its string is from the first, 0 to 1, and fret, if it is known, how
    * much of that is stopped: the shorter a string, the duller it is for its pitch and the sooner it dies away.
+   * made is the note from #noteFor(), if it has been made.
    */
-  pluck({ string, midi, fret = 0 }, sound, at, seconds, across) {
+  pluck({ string, midi, fret = 0 }, sound, at, seconds, across, made = null) {
     this.#room ??= this.#makeRoom();
-    const how = { level: CHORD_LEVEL * (1 - 0.18 * across) * (1 + vary(0.1)), cents: vary(3), pan: (across - 0.5) * 0.5 + vary(0.04), room: this.#room, dull: Math.min(6, fret * 0.3) };
+    const how = { level: CHORD_LEVEL * (1 - 0.18 * across) * (1 + vary(0.1)), cents: vary(3), pan: (across - 0.5) * 0.2 + vary(0.03), room: this.#room, made, dull: Math.min(6, fret * 0.3) };
     this.#start(string, midi, sound, at, how, seconds * (1 - Math.min(24, fret) / 50));
   }
 
@@ -182,7 +185,7 @@ export class Player {
   #startStruck(midi, sound, at, how, seconds) {
     // No two notes by hand are equally hard, and harder is also brighter
     const force = Math.random();
-    const source = new AudioBufferSourceNode(this.#context, { buffer: this.#noteFor(midi, sound).buffer });
+    const source = new AudioBufferSourceNode(this.#context, { buffer: (how?.made ?? this.#noteFor(midi, sound)).buffer });
     const colour = new BiquadFilterNode(this.#context, {
       type: 'highshelf',
       frequency: 2500,

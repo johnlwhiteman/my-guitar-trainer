@@ -1,6 +1,6 @@
 // Listens for notes in the background, so that the page never waits for it. It is sent
-// { start: { low, high, strings } }, then { sound } as it comes in, and { stop } at the
-// end. It answers with { strums }, everything heard so far, and done once that is all.
+// { start: { id, low, high, strings } }, then { sound } as it comes in, and { stop } at the
+// end. It answers with { id, strums }, everything heard so far, and done once that is all.
 
 import { Findings, confirmed, strums } from './hearing.js';
 import { NoteModel, RATE, SAMPLES } from './note-model.js';
@@ -52,7 +52,7 @@ async function listen(now) {
     findings.add(notes.run(window), from, known, last);
     now.heard = known;
     const sound = now.sound.subarray(0, length);
-    postMessage({ strums: strums(confirmed(findings.notes(now.low, now.high), sound, now.checked), now.strings), done: last });
+    postMessage({ id: now.id, strums: strums(confirmed(findings.notes(now.low, now.high), sound, now.checked), now.strings), done: last });
     if (last) {
       run = null;
       break;

@@ -1,63 +1,59 @@
-// Practice with scales: one is chosen, and written out as a tab to play along with, by itself or over a chord
-// progression. The fretboard shows where the scale is, and each note as it is played.
+// Practice with scales: one is chosen, and written out as a tab to play along with, in one place on the neck, on some of the
+// strings, or with so many notes on each. The fretboard shows where the scale is, and each note as it is played.
 
-import { chordsOf, fingerOf, shapeName } from './arrange.js';
-import { ask } from './ask.js';
-import { drawShape } from './chord-shape.js';
-import { ChordSound, playButton } from './chord-sound.js';
-import { firstShape } from './chord-ways.js';
-import { RHYTHMS, keyOf, writeExercise } from './exercise.js';
+import { RHYTHMS, writeExercise } from './exercise.js';
 import { Fretboard } from './fretboard.js';
 import { say } from './notice.js';
-import { SCALE_NAME, cleanName } from './own.js';
-import { PROGRESSIONS, chordsIn, ownProgression, readProgression } from './progressions.js';
-import { fillPositions, fillScaleChoices, listScales, setUpPitch } from './scale-view.js';
-import { degreeNames, findScale, fullName, namesOf, ownScale, placesFor, positionsOf } from './scales.js';
-import { SongStage } from './song-stage.js';
-import { isStrum, strokesOf, strummedSteps } from './strumming.js';
-import { FINGERS } from './tab.js';
+import { noteName } from './notes.js';
+import { ScaleSound } from './scale-sound.js';
+import { fillScaleChoices, listScales, setUpPitch } from './scale-view.js';
+import { degreeNames, findScale, fullName, namesOf, ownScale, placesFor, positionsOf, stringSets } from './scales.js';
 import { makeHead } from './tab-head.js';
 import { drawTabLines } from './tab-picture.js';
 import { tabSteps } from './tab-steps.js';
-import { fillList, makeTicks, setUpIcons, setUpMenu } from './toolbar.js';
+import { setUpMenu } from './toolbar.js';
 import { Transport } from './transport.js';
 
 const $ = (id) => document.getElementById(id);
 
 const PADDING = 24; // Beside the tab, at both sides together
-const SHOWS = { chords: 'Chords', board: 'Fretboard', info: 'Info', score: 'Score', strumming: 'Strumming', tab: 'Tab' };
-const HEARS = { hearNotes: 'Scale', hearChords: 'Chords' };
-const NONE = 'none'; // No progression
+const SHOWS = { board: 'Fretboard', info: 'Info', score: 'Score', tab: 'Tab' };
+const COUNTS = ['One String', 'Two Strings', 'Three Strings', 'Four Strings'];
+const EACH = [2, 3, 4]; // Notes to a string
+
+/** A list of choices under a name. */
+function groupOf(label, options) {
+  const group = Object.assign(document.createElement('optgroup'), { label });
+  group.append(...options);
+  return group;
+}
 
 export class ScalePractice {
   #store;
   #transport;
-  #stage = new SongStage();
-  #board = new Fretboard($('drill-board'));
-  #chordSound;
+  #board = new Fretboard($('drill-board'), { onPlay: ({ string, fret }) => this.#pluck(string, fret) });
+  #plucked;
   #showPitch;
-  #ticks;
   #tab = null;
   #run = []; // The places that are played, from the lowest
   #lines = [];
   #mark = null; // Where it is being played
 
   /**
-   * store has what that of the scale editor has, and more in chosen(): { rhythm, progression, bpm, show }, show being
-   * which of SHOWS and HEARS are on. It also has metronome and wait, for the player.
+   * store has what that of the scale editor has, and more in chosen(): { position, strings, each, rhythm, bpm, show }, show being
+   * which of SHOWS are on. It also has metronome and wait, for the player.
    */
   constructor(player, store) {
     this.#store = store;
-    this.#chordSound = new ChordSound(player, () => store.sound(), say);
-    const items = (names, id = 'drill-show') => Object.entries(names).map(([part, name]) => ({ id: `${id}-${part}`, name, on: () => store.chosen().show[part], act: () => this.#toggle(part) }));
-    this.#ticks = makeTicks(items(HEARS, 'drill'));
+    this.#plucked = new ScaleSound(player, { sound: () => store.sound(), onPlace: (place) => this.#board.sound(place && this.#named(place)), onProblem: say });
+    const items = Object.entries(SHOWS).map(([part, name]) => ({ id: `drill-show-${part}`, name, on: () => store.chosen().show[part], act: () => this.#toggle(part) }));
     this.#transport = new Transport($('drill-transport'), 'drill', player, {
-      steps: (backwards) => this.#steps(backwards),
+      steps: (backwards) => tabSteps(this.#tab, null, backwards),
       start: () => 0,
       metronome: store.metronome,
       wait: store.wait,
       sound: () => store.sound(),
-      onStep: (column, now) => this.#follow(column, now),
+      onStep: (column) => this.#follow(column),
       onBpm: (bpm) => {
         store.choose({ bpm });
         this.#tab = { ...this.#tab, bpm };
@@ -65,7 +61,7 @@ export class ScalePractice {
       },
       onRange: () => this.#showInfo(),
       onProblem: say,
-    }, { row: true, beside: this.#ticks.elements, stage: this.#stage.element });
+    }, { row: true });
     this.#transport.looping = true;
     this.#transport.signature = '4/4';
 
@@ -77,7 +73,9 @@ export class ScalePractice {
     choose('drill-root', (root) => ({ root: Number(root) }));
     choose('drill-position', (position) => ({ position }));
     choose('drill-rhythm', (rhythm) => ({ rhythm }));
-    choose('drill-progression', (progression) => ({ progression, ...(progression === NONE ? {} : { show: { ...store.chosen().show, hearChords: true } }) }));
+    choose('drill-strings', (strings) => ({ strings }));
+    choose('drill-each', (each) => ({ each: Number(each) }));
+    $('drill-each').append(new Option('Any', 0), ...EACH.map((each) => new Option(each)));
     this.#showPitch = setUpPitch('drill', store, (changes) => this.#change(changes));
     $('drill-genre').addEventListener('change', () => this.#list());
     $('drill-search').addEventListener('input', () => this.#list());
@@ -91,10 +89,7 @@ export class ScalePractice {
       } else return;
       event.preventDefault();
     });
-    setUpIcons('drill', 'Progression', {
-      list: 'drill-saved', onOpen: () => this.#listSaved(), todo: { new: () => this.#editProgression(null), edit: () => this.#editProgression(this.#progression), remove: () => this.#remove() },
-    });
-    setUpMenu('drill-menu', $('view-scale-practice'), [...items(SHOWS), {
+    setUpMenu('drill-menu', $('view-scale-practice'), [...items, {
       id: 'drill-show-numbers', name: 'Numbers of the Scale', on: () => store.chosen().label === 'degrees',
       act: () => this.#change({ label: store.chosen().label === 'degrees' ? 'notes' : 'degrees' }),
     }]);
@@ -115,7 +110,7 @@ export class ScalePractice {
 
   close() {
     this.#transport.stop();
-    this.#chordSound.stop();
+    this.#plucked.stop();
   }
 
   /** Plays or pauses. */
@@ -138,14 +133,10 @@ export class ScalePractice {
     return findScale(this.#store.chosen().scale, this.#own) ?? findScale('major-and-minor-major');
   }
 
-  get #progressions() {
-    return this.#store.own.progressions.map(ownProgression);
-  }
-
-  /** The progression chosen, or null. */
-  get #progression() {
-    const { progression } = this.#store.chosen();
-    return [...this.#progressions, ...PROGRESSIONS].find(({ id }) => id === progression) ?? null;
+  /** Where the scale is, as it is to be played. */
+  get #where() {
+    const chosen = this.#store.chosen();
+    return placesFor(this.#store.board(), this.#scale.steps, chosen.root, chosen);
   }
 
   #change(changes) {
@@ -158,13 +149,9 @@ export class ScalePractice {
   /** Writes out the exercise. */
   #write() {
     const ready = this.#store.board();
-    const { root, position, rhythm, bpm } = this.#store.chosen();
-    const { steps } = this.#scale;
-    const { run } = placesFor(ready, steps, root, position);
-    this.#run = run;
-    const heard = this.#progression ? chordsIn(this.#progression.chords, namesOf(steps, root).get(0)) : [];
-    const bars = heard.map((bar) => bar.map((chord) => shapeName(chord, keyOf(steps, root), ready.capo)));
-    this.#tab = writeExercise(ready, { run, steps, root, rhythm, bpm, bars });
+    const { root, rhythm, bpm } = this.#store.chosen();
+    this.#run = this.#where.run;
+    this.#tab = writeExercise(ready, { run: this.#run, steps: this.#scale.steps, root, rhythm, bpm, bars: [] });
   }
 
   #list() {
@@ -179,83 +166,28 @@ export class ScalePractice {
     });
   }
 
-  #listSaved() {
-    fillList('drill-saved', this.#progressions.map(({ id, name, chords }) => ({
-      name, about: chords, disabled: id === this.#store.chosen().progression, open: () => this.#change({ progression: id }),
-    })));
-  }
-
-  // ---------- The user's own progressions ----------
-
-  /** Asks for the chords of a progression, and saves it. */
-  async #editProgression(old) {
-    const { own } = this.#store;
-    const { root } = this.#store.chosen();
-    const name = namesOf(this.#scale.steps, root).get(0);
-    const dialog = $('progression-details');
-    $('progression-title').textContent = old ? 'Edit Progression' : 'New Progression';
-    $('progression-name').value = old?.name ?? '';
-    $('progression-chords').value = old ? chordsIn(old.chords, name).map((bar) => bar.join('-')).join('  ') : '';
-    const read = () => readProgression($('progression-chords').value, root);
-    const update = () => {
-      const { chords, wrong } = read();
-      $('progression-message').textContent = wrong ? `${wrong} is not a chord` : chords ? `In any key: ${chords.replaceAll(' ', '  ')}` : 'One chord for each bar, such as C  Am  F  G7. Join two with a dash to share a bar.';
-      $('progression-save').disabled = !chords || !cleanName($('progression-name').value, SCALE_NAME);
-    };
-    dialog.oninput = update;
-    update();
-    dialog.returnValue = '';
-    dialog.showModal();
-    $('progression-name').focus();
-    await new Promise((resolve) => { dialog.addEventListener('close', resolve, { once: true }); });
-    if (dialog.returnValue !== 'save') return;
-    const made = { name: cleanName($('progression-name').value, SCALE_NAME), chords: read().chords };
-    if (made.name.toLowerCase() !== old?.name.toLowerCase() && own.hasProgression(made.name)) {
-      const { answer } = await ask(`Replace Progression ${made.name}?`, { answers: [['replace', 'Replace'], ['', 'Cancel']] });
-      if (!answer) return;
-    }
-    await own.saveProgression(made, old?.name);
-    this.#change({ progression: ownProgression(made).id, show: { ...this.#store.chosen().show, hearChords: true } });
-  }
-
-  async #remove() {
-    const { name } = this.#progression;
-    const { answer } = await ask(`Delete Progression ${name}?`, { answers: [['delete', 'Delete'], ['', 'Cancel']] });
-    if (answer !== 'delete') return;
-    await this.#store.own.removeProgression(name);
-    this.#change({ progression: NONE });
-  }
-
   // ---------- Playing ----------
 
-  #wayOf(name) {
-    return firstShape(name, this.#store.board(), this.#store.own)?.way ?? null;
-  }
-
-  #steps(backwards) {
-    if (backwards) return tabSteps(this.#tab, null, true);
-    const { hearNotes, hearChords, strumming } = this.#store.chosen().show;
-    if (!this.#progression || (!hearChords && !strumming)) return tabSteps(this.#tab, null);
-    const steps = strummedSteps(this.#tab, null, (chord) => this.#wayOf(chord), undefined, hearNotes && hearChords);
-    return steps.map((step) => ({ ...step, notes: step.notes.filter((note) => (isStrum(note) ? hearChords : hearNotes || !hearChords)) }));
+  /** Plays the fretboard where it is clicked, whether or not the scale is there. */
+  #pluck(string, fret) {
+    this.#transport.stop();
+    const { strings, capo } = this.#store.board();
+    const midi = strings[string].midi + fret;
+    this.#plucked.pluck({ string, fret: fret - capo, midi, step: (midi - this.#store.chosen().root + 120) % 12 });
   }
 
   /** Shows the column that is played, or none for null. */
-  #follow(column, now) {
+  #follow(column) {
     this.#mark?.remove();
     this.#mark = null;
     if (column === null) {
       this.#board.sound(null);
-      this.#stage.show(null);
       return;
     }
-    this.#chordSound.forget();
-    const { cells, above } = this.#tab.columns[column];
-    const { hearNotes } = this.#store.chosen().show;
+    const { cells } = this.#tab.columns[column];
     const string = cells.findIndex(Boolean);
     const place = string < 0 ? null : { string, fret: cells[string].fret };
     if (place) this.#board.sound(this.#named({ ...place, step: this.#run.find((one) => one.string === string && one.fret === place.fret).step }));
-    this.#stage.show({ ...now, start: 0, unit: 1, fingers: hearNotes ? FINGERS.filter((finger) => above.includes(finger) || (place && !above.length && fingerOf(string) === finger)) : [] });
     const line = this.#lines.find(({ from, to }) => column >= from && column <= to);
     if (!line) return;
     this.#mark = Object.assign(document.createElement('div'), { className: 'played-column' });
@@ -273,17 +205,10 @@ export class ScalePractice {
     const { show } = this.#store.chosen();
     const changes = { [part]: !show[part] };
     // One of the two is always there
-    for (const [a, b] of [['tab', 'score'], ['hearNotes', 'hearChords']]) {
-      if (part === a && show[a]) changes[b] = true;
-      if (part === b && show[b]) changes[a] = true;
-    }
-    if (part === 'hearNotes' && show.hearNotes && !this.#progression) { // There would be nothing to hear
-      this.#ticks.show();
-      return;
-    }
+    if (part === 'tab' && show.tab) changes.score = true;
+    if (part === 'score' && show.score) changes.tab = true;
     this.#store.choose({ show: { ...show, ...changes } });
     this.#draw();
-    if (part.startsWith('hear') || part === 'strumming') this.#transport.refresh();
   }
 
   /** A place for the fretboard, where frets are counted from the nut. */
@@ -301,65 +226,47 @@ export class ScalePractice {
     const chosen = (id) => $(id).selectedOptions[0]?.text ?? '';
     const head = show.info ? [makeHead([`Notes: ${[...namesOf(steps, root).values()].join(' ')}`, `Formula: ${degreeNames(steps).join(' ')}`], [
       ['Tuning', tunings.find(({ id }) => id === tuning).name, 'drill-tuning'], ['Capo', capo || 'None', 'drill-capo'], ['Transpose', $('drill-transpose').value.replace('-', '−'), 'drill-transpose'],
-      ['Root', namesOf(steps, root).get(0), 'drill-root'], ['Position', chosen('drill-position').replace('Position ', ''), 'drill-position'],
-      ['Progression', this.#progression?.name ?? 'None', 'drill-progression'],
+      ['Root', namesOf(steps, root).get(0), 'drill-root'], ['Strings', chosen('drill-strings'), 'drill-strings'], ['Notes per String', chosen('drill-each'), 'drill-each'],
+      ['Position', chosen('drill-position').replace('Position ', ''), 'drill-position'],
       ['BPM', range ? `${range.from}–${range.to}` : this.#tab.bpm, 'drill-bpm'],
     ])] : [];
     $('drill-info').replaceChildren(...head);
   }
 
-  #fillProgressions() {
-    const { progression } = this.#store.chosen();
-    const groups = new Map([['My Custom Progressions', this.#progressions], ...Map.groupBy(PROGRESSIONS, ({ group }) => group)]);
-    $('drill-progression').replaceChildren(new Option('None', NONE), ...[...groups].filter(([, all]) => all.length).map(([label, all]) => {
-      const box = Object.assign(document.createElement('optgroup'), { label });
-      box.append(...all.map(({ id, name }) => new Option(name, id)));
-      return box;
-    }));
-    $('drill-progression').value = this.#progression ? progression : NONE;
-    $('drill-open').disabled = !this.#progressions.some(({ id }) => id !== progression);
-    for (const id of ['drill-edit', 'drill-remove']) $(id).disabled = !this.#progression?.own;
-  }
-
-  #drawChords() {
-    const { leftHanded } = this.#store.look();
-    return chordsOf(this.#tab).flatMap((name) => {
-      const shape = firstShape(name, this.#store.board(), this.#store.own);
-      if (!shape) return [];
-      const box = Object.assign(document.createElement('figure'), { title: shape.chord.full });
-      box.append(Object.assign(document.createElement('figcaption'), { textContent: name }), drawShape(shape.chord, shape.way, leftHanded), playButton(name, () => {
-        this.#transport.stop();
-        this.#chordSound.play(shape.way.midis);
-      }));
-      return [box];
-    });
+  /** Lists the strings that can be played by themselves, and the positions, and shows which are chosen. */
+  #fillPlaces(ready, { positions, position, each }) {
+    const { strings, root } = this.#store.chosen();
+    const nameOf = (some) => `${some.length > 1 ? `${some[0] + 1}–${some.at(-1) + 1}` : some[0] + 1}: ${some.map((string) => noteName(ready.strings[string].midi)).join(' ')}`;
+    $('drill-strings').replaceChildren(new Option('All', 'all'), ...stringSets(ready).map((sets, i) => groupOf(COUNTS[i], sets.map(({ id, strings: some }) => new Option(nameOf(some), id)))));
+    $('drill-strings').value = strings;
+    if (!$('drill-strings').value) $('drill-strings').value = 'all'; // Another instrument may not have those
+    for (const option of $('drill-each').options) option.disabled = option.value !== '0' && !positionsOf(ready, this.#scale.steps, root, { strings, each: Number(option.value) }).length;
+    $('drill-each').value = each;
+    $('drill-position').replaceChildren(...(each && positions.length ? [] : [new Option('Whole Fretboard', 'all')]), ...positions.map(({ id, name }) => new Option(name, id)));
+    $('drill-position').value = position;
   }
 
   #draw() {
     const ready = this.#store.board();
     const look = this.#store.look();
-    const { root, position, rhythm, show } = this.#store.chosen();
+    const { root, rhythm, show } = this.#store.chosen();
+    const where = this.#where;
     const { steps } = this.#scale;
     $('drill-name').textContent = fullName(this.#scale, root);
     $('drill-instrument').value = ready.id;
     $('drill-tuning').replaceChildren(...this.#store.tuningOptions(ready));
     $('drill-tuning').value = ready.tuning;
     $('drill-root').value = root;
-    fillPositions($('drill-position'), positionsOf(ready, steps, root), position);
+    this.#fillPlaces(ready, where);
     this.#showPitch();
-    this.#ticks.show();
     $('drill-rhythm').value = rhythm;
-    this.#fillProgressions();
     $('drill-board').hidden = !show.board;
     this.#board.show(ready, look.skin, { reversed: look.reversed, flipped: look.leftHanded });
-    this.#board.mark(placesFor(ready, steps, root, position).places.map((place) => this.#named(place)));
-    const strums = Boolean(this.#progression) && (show.hearChords || show.strumming);
-    const pressed = [...this.#run.map(({ fret }) => fret), ...(strums && show.hearChords ? chordsOf(this.#tab).flatMap((name) => this.#wayOf(name)?.frets ?? []) : [])];
-    this.#stage.set(ready, look, Math.max(...pressed) + ready.capo, strums);
+    this.#board.mark(where.places.map((place) => this.#named(place)));
     this.#showInfo();
-    $('drill-chords').replaceChildren(...(show.chords ? this.#drawChords() : []));
     this.#drawLines();
     this.#list();
+    this.#transport.measure();
   }
 
   #drawLines() {
@@ -367,7 +274,7 @@ export class ScalePractice {
     this.#mark = null;
     this.#lines = drawTabLines(this.#tab, {
       width: Math.max(320, $('drill-sheet').clientWidth - PADDING) / this.#store.zoom(), tabbed: show.tab, scored: show.score, fingered: true, even: true,
-      strokes: show.strumming && this.#progression ? strokesOf(this.#tab) : null, column: Number(rhythm) > 2 ? 22 : undefined,
+      column: Number(rhythm) > 2 ? 22 : undefined,
       labelOf: (cell) => cell.fret,
     });
     $('drill-lines').replaceChildren(...this.#lines.map(({ box }) => box));

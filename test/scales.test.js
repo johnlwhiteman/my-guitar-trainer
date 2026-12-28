@@ -4,7 +4,8 @@ import { RHYTHMS, orderOf, writeExercise } from '../src/exercise.js';
 import { INSTRUMENTS, findInstrument, setUp } from '../src/instruments.js';
 import { Own } from '../src/own.js';
 import { PROGRESSIONS, chordsIn, readProgression } from '../src/progressions.js';
-import { SCALES, degreeNames, findScale, fullName, groupScales, namesOf, noteOver, placesFor, positionsOf } from '../src/scales.js';
+import { fitted, notesOf, padded, stepsOf, textOf, withNote, withStep, withoutStep, writeScale } from '../src/scale-writing.js';
+import { SCALES, degreeNames, findScale, fullName, groupScales, namesOf, noteOver, placesFor, positionsOf, stringSets } from '../src/scales.js';
 import { columnBeats } from '../src/tab-time.js';
 import { fromText, pitchOf, toText } from '../src/tab.js';
 
@@ -30,14 +31,13 @@ test('names notes with a letter for each degree', () => {
 });
 
 test('has the five positions that players know', () => {
-  const five = (name, root) => positionsOf(guitar, called(name).steps, root).filter(({ threes }) => !threes).map(frets);
+  const five = (name, root) => positionsOf(guitar, called(name).steps, root).map(frets);
   assert.deepEqual(five('Minor Pentatonic', 9), [
     '5 8, 5 7, 5 7, 5 7, 5 8, 5 8', '8 10, 7 10, 7 10, 7 9, 8 10, 8 10', '10 12, 10 12, 10 12, 9 12, 10 13, 10 12',
     '0 3, 0 3, 0 2, 0 2, 1 3, 0 3', '3 5, 3 5, 2 5, 2 5, 3 5, 3 5',
   ]);
   assert.equal(five('Major', 0)[0], '7 8 10, 7 8 10, 7 9 10, 7 9 10, 8 10, 7 8 10');
   assert.equal(five('Minor Blues', 9)[0], '5 8, 5 6 7, 5 7, 5 7 8, 5 8, 5 8');
-  assert.equal(positionsOf(guitar, called('Major').steps, 0).filter(({ threes }) => threes).length, 7);
 });
 
 test('places are on the neck and in the scale, on every instrument in every tuning', () => {
@@ -56,6 +56,44 @@ test('places are on the neck and in the scale, on every instrument in every tuni
       }
     }
   }
+});
+
+test('a scale can be played with so many notes on each string', () => {
+  const { steps } = called('Major');
+  assert.equal(frets(positionsOf(guitar, steps, 7, { each: 3 })[0]), '3 5 7, 3 5 7, 4 5 7, 4 5 7, 5 7 8, 5 7 8');
+  for (const each of [2, 3, 4]) {
+    for (const name of ['Major', 'Minor Pentatonic', 'Minor Blues']) {
+      const { positions, position } = placesFor(guitar, called(name).steps, 7, { each });
+      if (each === 4 && steps.length !== called(name).steps.length) continue; // Fewer notes reach too far
+      assert.ok(positions.length > 2, `${each} ${name}`);
+      assert.equal(position, positions[0].id); // There is no whole neck
+      for (const { places } of positions) for (let string = 0; string < 6; string++) assert.equal(places.filter((place) => place.string === string).length, each);
+    }
+  }
+});
+
+test('a scale can be played on some of the strings, in one place or along the neck', () => {
+  assert.deepEqual(stringSets(guitar).map((sets) => sets.length), [6, 5, 4, 3]);
+  assert.deepEqual(stringSets(guitar)[1][0], { id: '4-5', strings: [5, 4] });
+  for (const instrument of INSTRUMENTS) {
+    const ready = setUp(instrument);
+    for (const { id, strings } of stringSets(ready).flat()) {
+      for (const each of [0, 2, 3, 4]) {
+        for (const { steps, name } of [called('Major'), called('Minor Pentatonic')]) {
+          const { positions, places, run } = placesFor(ready, steps, 4, { strings: id, each });
+          assert.ok(positions.length && run.length > 1, `${instrument.id} ${id} ${each} ${name}`);
+          for (const one of [places, run, ...positions.map((position) => position.places)]) {
+            assert.ok(one.every(({ string, fret, midi, step }) => strings.includes(string) && fret >= 0 && fret <= ready.frets && ready.strings[string].midi + fret === midi && steps.includes(step)));
+          }
+          assert.ok(run.every(({ midi }, i) => !i || midi > run[i - 1].midi));
+        }
+      }
+    }
+  }
+  assert.equal(placesFor(guitar, called('Minor Pentatonic').steps, 7, { each: 4 }).each, 0); // Those do not fit on the neck
+  // Along two strings it goes up one, and then on up the other
+  const { run } = placesFor(guitar, called('Major').steps, 0, { strings: '0-1' });
+  assert.equal(run.filter(({ string }, i) => i && string !== run[i - 1].string).length, 1);
 });
 
 test('finds scales by name, kind of music and place', () => {
@@ -81,7 +119,7 @@ test('writes progressions in any key, and reads them back', () => {
 
 test('writes exercises that fill their bars', () => {
   const { steps } = called('Minor Blues');
-  const { run } = placesFor(guitar, steps, 9, '1');
+  const { run } = placesFor(guitar, steps, 9, { position: '1' });
   assert.deepEqual(orderOf(5, 1), [1, 2, 3, 4, 3, 2, 1, 0]);
   assert.deepEqual(orderOf(4), [0, 1, 2, 3, 2, 1]);
   for (const { id: rhythm } of RHYTHMS) {
@@ -117,9 +155,36 @@ test('a capo leaves a scale as it sounds, and counts the frets from there', () =
       assert.ok(fret >= 0 && fret + 3 <= capoed.frets && (midi - 7 - step) % 12 === 0);
     }
   }
-  const { run } = placesFor(capoed, steps, 7, '1');
+  const { run } = placesFor(capoed, steps, 7, { position: '1' });
   const tab = writeExercise(capoed, { run, steps, root: 7, rhythm: '2', bars: [], bpm: 90 });
   const played = tab.columns.flatMap(({ cells }) => (cells ?? []).flatMap((cell, string) => (cell ? [pitchOf(tab, cell, string)] : [])));
   assert.deepEqual([...new Set(played)].sort((a, b) => a - b), run.map(({ midi }) => midi));
   assert.equal(tab.capo, 3);
+});
+
+test('a scale can be read back from the tab that it is written as, and changed there', () => {
+  const { steps } = called('Minor Pentatonic');
+  const tab = writeScale(guitar, steps, 9);
+  assert.deepEqual(stepsOf(tab, 9), steps);
+  assert.deepEqual(notesOf(tab, 9).slice(0, 3).map(({ string, fret }) => [string, fret]), [[5, 5], [5, 8], [4, 5]]);
+  const blues = withStep(tab, 9, 6);
+  assert.deepEqual(stepsOf(blues, 9), called('Minor Blues').steps);
+  const midis = notesOf(blues, 9).map(({ midi }) => midi);
+  assert.deepEqual(midis, midis.toSorted((a, b) => a - b));
+  assert.deepEqual(notesOf(withoutStep(blues, 9, 6), 9), notesOf(tab, 9));
+  const own = withNote(tab, notesOf(tab, 9).length, 0, 12);
+  const again = padded(fromText(textOf(own)));
+  assert.equal(textOf(again), textOf(own));
+  assert.equal(textOf(writeScale(guitar, [0], 9)), textOf(padded({ ...tab, columns: [], key: 'A' })));
+});
+
+test('a scale that was written out goes along to another root and capo', () => {
+  const tab = withNote(writeScale(guitar, called('Major').steps, 0), 16, 0, 12);
+  for (const [root, capo] of [[2, 0], [7, 0], [0, 2], [10, 3]]) {
+    const ready = setUp(findInstrument('guitar'), 'standard', undefined, capo);
+    const moved = fitted({ ...tab, frets: guitar.frets }, 0, ready, called('Major').steps, root);
+    assert.deepEqual(notesOf(moved, root).map(({ step }) => step), notesOf(tab, 0).map(({ step }) => step), `${root} ${capo}`);
+    assert.equal(moved.capo, capo);
+  }
+  assert.equal(fitted(tab, 0, setUp(findInstrument('ukulele')), called('Major').steps, 0), null);
 });

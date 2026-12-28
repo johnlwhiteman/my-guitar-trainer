@@ -1,7 +1,7 @@
 # My Guitar Trainer
 
 A desktop app for learning and practicing guitar, bass and ukulele. It has a tab editor,
-a chord editor, a scale editor, a tuning editor, a tuner, a metronome, a live transcriber,
+a chord editor, a scale editor, a tuning editor, a tuner, a metronome,
 songs, scales and ear training, and it works offline.
 
 Zoom in the View menu makes the chords, tabs, scores and fretboards bigger or smaller in every editor.
@@ -45,8 +45,10 @@ Run the tests with `npm test`.
 - **Text tabs:** paste a tab made of dashes and convert it, or show any tab as text.
 - **Player over the title:** hear a tab, forwards or backwards, and loop it. Under the gear, have it wait before it starts,
   speed up with every loop, and play along with the metronome.
-- **Right-click to choose what to show:** beats, big pictures of the chords over the tab, small ones where they are
-  played, info, score, stems, or the tab as text.
+- **Lyrics:** click under a note and type. A space or a dash goes on to the next one.
+- **Microphone:** turn it on, put the cursor somewhere and play. Your notes and chords are written from there, one after
+  another. The input and its level are at the bottom. Nothing leaves your computer.
+- **Right-click to choose what to show:** beats, chords, info, lyrics, score, tabs, or the tab as text.
 - **Lesson book:** keep tabs by name in the list on the left, to open or play with a click, and save the whole book as one JSON file.
 - **Printing**, with a preview of the pages.
 - Transpose the whole tab, with its key and chord names, a half step at a time.
@@ -67,12 +69,12 @@ Run the tests with `npm test`.
 
 - 90 scales: major and minor, pentatonic, blues, bebop, the modes, and scales from Japan, Bali, India, the Middle East
   and more. Search by name, or choose a genre such as blues, bluegrass or country.
-- See a scale over the whole fretboard, or in one position at a time. Pentatonic and major scales have the usual five,
-  and scales of seven notes also have the shapes with three notes on each string.
+- See a scale over the whole fretboard, and click it to hear a note.
 - Choose the instrument, tuning, capo and root, transpose by half steps, and show the notes or their numbers in the
   scale. Roots are red.
-- Click a position to hear it, or a fret to hear one note.
-- **My Custom Scales:** add or take away any of the 12 notes, and save the scale under your own name.
+- **Tab and score under the fretboard:** the scale is written out there, to be changed or made from nothing. Click a string
+  and type a fret, or click the staff. The fretboard and the letters follow, and the space bar plays it.
+- **My Custom Scales:** click any of the 12 letters to add or take away that note, and save the scale under your own name.
 
 ### Tuning Editor
 
@@ -96,16 +98,6 @@ Run the tests with `npm test`.
 - 30 to 250 BPM, with time signatures, subdivisions, and accents or silence on any beat.
 - Tap the tempo with the mouse, keyboard or microphone.
 
-### Live Transcriber
-
-- Play into a microphone or audio interface, and see your notes and chords written as a tab while you play.
-- Chords are recognized by their shape and named.
-- Keeps your timing and pauses and works out the tempo, or writes the notes evenly, one after another.
-- Play back the tab or your own recording, with a loop, and see it on the fretboard.
-- Fix anything by hand, and save it to your lesson book as a tab, marked as transcribed.
-- Also opens from the Tab Editor, to put what you play in at the cursor.
-- Everything happens on your computer. Nothing is sent anywhere.
-
 ### Songs
 
 - 127 songs in the public domain, with their chords, tab, score and authors, and the words of the first verse or chorus
@@ -117,13 +109,15 @@ Run the tests with `npm test`.
 - Choose the tuning, capo and key, transpose up or down by half steps, and choose where on the neck to play it, from open
   strings to fret 12. The tab, chords and score are written out again for it, and it plays on while you do. A capo or
   another tuning leaves the key as it is, and transposing changes it.
+- **Other chords in the same key:** the Chords list has open chords, the same ones up the neck, barre chords, and small ones
+  on the top four strings. With a capo, the shapes change so that the chords sound the same, and their names and the
+  key stay as they are. The tab and the strumming follow.
 - Click the tuning, capo, key, transpose or speed over a song or a tab to change it there.
 - Point at a chord to see it and hear it, and click it to choose another way to play it.
-- **Right-click to choose what to show:** info, which is the author and the chords, lyrics, score, tab and strumming.
-- **Tick Notes, Chords, or both, to hear them.** With both, each chord is strummed once, softly, where it changes.
-- **The fretboard** beside the music shows where each note is played. Under the player, the lucky cat strums along on its
-  guitar, or keeps the beat when there are no strums, and its paw shows which fingers pluck: p, i, m or a. Each can be
-  hidden.
+- **Song Settings,** the gear beside the versions, has what to show, whether the score or the tab is on top, and whether a
+  song scrolls while it plays, so that the next bars take the place of those before at the same height. Right-click for
+  the same.
+- **Strum the Chords,** under the player's gear, plays them along, once each, softly, where they change.
 - Classical songs are played on nylon strings, and the others on the kind of guitar that you have chosen.
 - Click a song to choose it, again to play it, and once more to stop it. A double-click plays it at once.
 - **Player over the title.** Drag over part of a song to play it over and over. Space plays and pauses, L loops, + and -
@@ -136,11 +130,13 @@ Run the tests with `npm test`.
 
 ### Scales
 
-- Practice any scale, with its fretboard, tab and score, in any position. Play it up and down
-  with one to four notes a beat, with a capo if you like.
-- Play it over a chord progression, such as a 12-bar blues, or write your own with chord names or numerals.
+- Practice any scale, with its fretboard, tab and score. Play it up and down with one to four notes a beat, with a capo
+  if you like.
+- **Other ways to play the same scale:** in any position, on one string or on two, three or four next to each other, and
+  with two, three or four notes on each string. They can be combined.
+- Click the fretboard to hear a note.
 - The player has the same loop, trainer and metronome as everywhere else.
-- **Right-click to choose what to show:** chords, fretboard, info, score, strumming, tab and the numbers of the scale.
+- **Right-click to choose what to show:** fretboard, info, score, tab and the numbers of the scale.
 
 ### Ear Training
 

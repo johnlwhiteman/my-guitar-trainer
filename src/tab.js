@@ -6,9 +6,10 @@
 //   signature one of SIGNATURES, or '' for none
 //   key       one of KEYS in key.js, by its id, or '' for none
 //   columns   each either a barline, { bar }, or a moment in time:
-//             { cells, above, chord }. cells has one cell for each string, from
+//             { cells, above, chord, word }. cells has one cell for each string, from
 //             string 1. above lists the signs written over the column. chord is
-//             the name of a chord over it, if there is one.
+//             the name of a chord over it, if there is one, and word what
+//             is sung there.
 //   starts    where each line begins, as column numbers. The first is always 0
 //
 // A cell is null, or a note: { fret, wrap, marks }.
@@ -35,6 +36,8 @@ const DEFAULT_BPM = 100;
 export const CHORD_LENGTH = 20; // Letters
 /** A chord's name as it is kept: on one line, without the sign that goes between two of them. */
 const chordName = (text) => text.replace(/[|\s]+/g, ' ').trim().slice(0, CHORD_LENGTH).trim();
+
+export const WORD_LENGTH = 30;
 
 export const newNote = (fret) => ({ fret, wrap: '', marks: [] });
 const emptyColumn = (strings) => ({ cells: Array(strings).fill(null), above: [] });
@@ -78,7 +81,7 @@ export function newTab(instrument, tuning) {
 }
 
 const stringCount = (tab) => tabInstrument(tab).strings.length;
-export const isBlank = (column) => !column.bar && !column.chord && column.above.length === 0 && column.cells.every((cell) => cell === null);
+export const isBlank = (column) => !column.bar && !column.chord && !column.word && column.above.length === 0 && column.cells.every((cell) => cell === null);
 
 /** Signs above a column go with its last note. */
 const tidy = (column) => (column.cells.every((cell) => cell === null) ? { ...column, above: [] } : column);
@@ -120,6 +123,23 @@ export const withAbove = (tab, index, above) => withColumn(tab, index, (old) => 
 /** Writes the name of a chord over a column, or takes it away with ''. */
 export const withChord = (tab, index, name) => withColumn(tab, index, ({ chord, ...old }) => (
   old.bar || !chordName(name) ? old : { ...old, chord: chordName(name) }));
+
+/** Writes what is sung at a column, or takes it away with ''. */
+export const withWord = (tab, index, text) => withColumn(tab, index, ({ word, ...old }) => (
+  old.bar || !chordName(text) ? old : { ...old, word: text.replace(/[|\s]+/g, ' ').trim().slice(0, WORD_LENGTH) }));
+
+/**
+ * Writes a note or chord that was played, frets by string, in the first column from one on that has room. If there are notes
+ * in that, it goes in before them. Returns { tab, next }, next being where the one after it goes.
+ */
+export function withPlayed(tab, column, frets) {
+  let at = Math.min(column, tab.columns.length);
+  while (tab.columns[at]?.bar) at++;
+  const isFree = at < tab.columns.length && tab.columns[at].cells.every((cell) => cell === null);
+  const roomy = isFree ? tab : insertColumns(tab, at, 1, at === tab.columns.length);
+  const written = withColumn(roomy, at, (old) => ({ ...old, cells: frets.map((fret) => (fret === null ? null : newNote(fret))) }));
+  return { tab: withRoom(written, at), next: at + 1 };
+}
 
 /** The lines, as { from, to } columns. */
 export const lines = ({ columns, starts }) => starts.map((from, i) => ({ from, to: (starts[i + 1] ?? columns.length) - 1 }));
@@ -298,18 +318,6 @@ export function paste(tab, { whole, columns, starts }, { column, string, ending 
   return { tab: result, last: Math.max(column, at - 1) };
 }
 
-/**
- * Pastes whole columns at one, such as something that was just played. A barline that they end with is
- * left out if there is one there already. Returns the tab, with room to go on after
- * them, and the last column pasted.
- */
-export function pasteBars(tab, columns, column) {
-  const { tab: pasted, last } = paste(tab, { whole: true, columns, starts: [0] }, { column, string: 0 });
-  const twice = pasted.columns[last].bar && pasted.columns[last + 1]?.bar;
-  const result = twice ? splice(pasted, last, 1, []) : pasted;
-  return { tab: last === lineAt(result, last).to ? insertColumns(result, last + 1, 1, true) : result, last };
-}
-
 /** String names as written beside the strings in text, from string 1, which is written small. */
 export function stringNames(tab) {
   const { strings, flats } = tabInstrument(tab);
@@ -348,7 +356,8 @@ export function toText(tab) {
       written.unshift(`${' '.repeat(margin + 1)}${row.map((c) => ` ${(c.above ?? []).join('').padEnd(width - 1)}`).join('')}`.trimEnd());
     }
     const chords = row.flatMap(({ chord }, at) => (chord ? [`${at} ${chord}`] : []));
-    return [`Tab ${i + 1}`, ...(chords.length ? [`Chords: ${chords.join(' | ')}`] : []), ...written].join('\n');
+    const words = row.flatMap(({ word }, at) => (word ? [`${at} ${word}`] : []));
+    return [`Tab ${i + 1}`, ...(words.length ? [`Words: ${words.join(' | ')}`] : []), ...(chords.length ? [`Chords: ${chords.join(' | ')}`] : []), ...written].join('\n');
   });
   const head = [
     `Instrument: ${instrument.name}`, `Tuning: ${name}`,
@@ -388,9 +397,9 @@ export function fromText(text) {
     const block = found.slice(first, first + height);
     const { at, margin, body } = block[0];
     if (body.length % width || block.some((row) => row.body.length !== body.length)) throw new Error('Not a tab from this app');
-    const isChords = (line) => line?.startsWith('Chords: ');
-    const over = /^(Chords: |Tab \d)/.test(rows[at - 1]) ? '' : (rows[at - 1] ?? '').slice(margin);
-    const chords = [rows[at - 1], rows[at - 2]].find(isChords)?.slice('Chords: '.length).split(' | ') ?? [];
+    const listed = (label) => [1, 2, 3].map((up) => rows[at - up]).find((line) => line?.startsWith(`${label}: `))?.slice(label.length + 2).split(' | ') ?? [];
+    const read = (label) => listed(label).map((text) => /^(\d+) (.+)$/.exec(text) ?? []);
+    const over = /^(Chords: |Words: |Tab \d)/.test(rows[at - 1]) ? '' : (rows[at - 1] ?? '').slice(margin);
     starts.push(columns.length);
     for (let start = 0; start < body.length; start += width) {
       const texts = block.map((row) => row.body.slice(start, start + width).replaceAll('-', ''));
@@ -400,9 +409,13 @@ export function fromText(text) {
         columns.push({ cells: texts.map((t) => parseCell(t, instrument.fretRange[1])), above: ABOVE.filter((sign) => signs.includes(sign)) });
       }
     }
-    for (const [, place, name] of chords.map((text) => /^(\d+) (.+)$/.exec(text) ?? [])) {
+    for (const [, place, name] of read('Chords')) {
       const column = columns[starts.at(-1) + Number(place)];
       if (column?.cells && chordName(name)) column.chord = chordName(name);
+    }
+    for (const [, place, word] of read('Words')) {
+      const column = columns[starts.at(-1) + Number(place)];
+      if (column?.cells) column.word = word.trim().slice(0, WORD_LENGTH);
     }
   }
   // Older tabs may end with this barline. Now it is drawn at the end by itself

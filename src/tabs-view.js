@@ -4,26 +4,30 @@
 
 import {
   ABOVE, CHORD_LENGTH, FINGERS, HIDDEN, LINKS, MARKS, SIGNATURES, clearArea, copyArea, deleteArea, fromText, insertBar, insertColumns, isBlank,
-  insertBars, insertLine, pasteBars, readHead, isEmpty, isWritten, lastFret, lineAt, lines, newNote, newTab, paste, pitchOf, removeColumns, stringFor, tabInstrument, toText, trimLine, withAbove, withCell, withChord, withSetUp,
-  withRoom,
+  insertBars, insertLine, readHead, isEmpty, isWritten, lastFret, lineAt, lines, newNote, newTab, paste, pitchOf, removeColumns, stringFor, tabInstrument, toText, trimLine, withAbove, withCell, withChord, withSetUp,
+  WORD_LENGTH, withPlayed, withRoom, withWord,
 } from './tab.js';
 import { canGuessKey, canGuessSignature, guessKey, guessSignature } from './guess.js';
 import { KEYS, keyLabel, keyName, moveKey, spelled } from './key.js';
 import { INSTRUMENTS } from './instruments.js';
 import { ask } from './ask.js';
-import { drawShape } from './chord-shape.js';
-import { ChordSound, playButton } from './chord-sound.js';
-import { TINY, drawTiny } from './tab-picture.js';
+import { nameNotes } from './chords.js';
+import { inputProblem } from './devices.js';
+import { Fingering } from './fingering.js';
+import { LevelMeter } from './level-meter.js';
+import { LiveNotes } from './live-notes.js';
+import { TINY, drawTiny, spread, widthOf } from './tab-picture.js';
 import { withSignature } from './rebar.js';
 import { say } from './notice.js';
 import { showPreview } from './print-preview.js';
-import { letterOf, notesAt, placeOf, score, stringAt } from './score.js';
+import { LOWEST_LINE, clefOf, letterOf, notesAt, placeOf, score, stringAt } from './score.js';
 import { depthBelow, digit, drawPlace, drawScore, keyWidth, placeAt } from './score-view.js';
 import { drawTabHead } from './tab-head.js';
 import { transposed } from './transpose.js';
 import { makeStepper } from './stepper.js';
 import { svg } from './svg.js';
 import { buttonGroup, fillPicks, fillShowMenu, makeFold, picture, popUpAt, setUpIcons } from './toolbar.js';
+import { writeText } from './tab-as-text.js';
 import { isWriting, readTab, tabToText, tabToWriting, writeTab } from './tab-writing.js';
 import { tabSteps } from './tab-steps.js';
 import { bars, beatMarks, placeInBar } from './tab-time.js';
@@ -65,9 +69,8 @@ export const SIGNS = [
 ];
 // The other buttons, for editing: what each does, its name, its keys with Ctrl, and its picture
 const PLUS = (x) => `M${x} 9V15M${x - 3} 12H${x + 3}`;
-const MICROPHONE = 'M12 3A3 3 0 0 0 9 6V11A3 3 0 0 0 15 11V6A3 3 0 0 0 12 3ZM5.5 11A6.5 6.5 0 0 0 18.5 11M12 17.5V21M8.5 21H15.5'; // On tabs that were transcribed
 const PRINT = 'M7 9V3H17V9M7 17H4V9H20V17H17M7 14H17V21H7Z';
-const EDITS = [
+export const EDITS = [
   [
     { does: 'undo', name: 'Undo', keys: ['z'], path: 'M8 4L4 8L8 12M4 8H14A5 5 0 0 1 14 18H8' },
     { does: 'redo', name: 'Redo', keys: ['y', 'Z'], path: 'M16 4L20 8L16 12M20 8H10A5 5 0 0 0 10 18H16' },
@@ -95,15 +98,19 @@ const OVER = [
 // What the menu on the tab can show: whether it is on now, and the setting to change for it
 const LOOK = [
   { name: 'Beats', on: ({ beats }) => beats, setting: (beats) => ({ beats }) },
-  { name: 'Chords (Big)', on: ({ chords }) => chords, setting: (tabChords) => ({ tabChords }) },
-  { name: 'Chords (Small)', on: ({ tinyChords }) => tinyChords, setting: (tabTinyChords) => ({ tabTinyChords }) },
+  { name: 'Chords', on: ({ chords }) => chords, setting: (tabPictures) => ({ tabPictures }) },
   { name: 'Info', on: ({ info }) => info, setting: (tabInfo) => ({ tabInfo }) },
-  { name: 'Score', on: ({ score: on }) => on, setting: (on) => ({ score: on }) },
-  { name: 'Stems', on: ({ stems }) => stems, setting: (stems) => ({ stems }) },
+  { name: 'Lyrics', on: ({ lyrics }) => lyrics, setting: (tabLyrics) => ({ tabLyrics }) },
+  // One of these two is always there
+  { name: 'Score', on: ({ score: on }) => on, setting: (on) => ({ score: on, ...(on ? {} : { tabStrings: true }) }) },
+  { name: 'Tabs', on: ({ strings }) => strings, setting: (tabStrings) => ({ tabStrings, ...(tabStrings ? {} : { score: true }) }) },
   { name: 'Text', on: ({ format }) => format === 'text', setting: (on) => ({ tabFormat: on ? 'text' : 'tab' }) },
 ];
+const WORDS = '16px Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif'; // Also in style.css
 const STROKES = { n: '\uE610', V: '\uE612' }; // In the Bravura font
 const PAPER = 690; // The width of a page inside its margins, in pixels, on Letter or A4
+const USUAL_TIME = '4/4'; // For a new tab
+const MIDDLE = Object.fromEntries(Object.entries(LOWEST_LINE).map(([clef, place]) => [clef, place + 4])); // The line there, by clef
 const NAME_IT = 'name'; // What starting a new tab leads to
 const LOOKS = { '~': '∿', n: '⊓', PM: 'P.M.' }; // On the tab, where not as written
 // All of these come with Windows, apart from Roboto, which comes with the app
@@ -172,10 +179,23 @@ export class TabsView {
   #anchor = null; // The other corner of what is highlighted, if anything
   #typing = false; // Whether the next digit belongs to the number at the cursor
   #width = 0; // What there was to draw on
-  #chordSound;
   #showCapo;
   #showMoved;
   #showTools;
+  #listening = false; // Whether the microphone is on
+  #meter = new LevelMeter($('tab-level'));
+  #live = new LiveNotes({
+    onNotes: (strums) => this.#writePlayed(strums),
+    onCut: () => { this.#played = null; },
+    onLost: () => this.#listen(),
+    onProblem: (message) => {
+      this.#stopListening();
+      this.#say(message);
+    },
+  });
+  #played = null; // What is being written from it, since the cursor was put there: { tab, column, key, shown }
+  #times = 0; // That something was
+  #writing = false; // While that is done
   #naming = false; // Whether the pointer has just gone down on the place for a chord
   #press = null; // Where the pointer went down, and whether that was already chosen
   #undone = []; // States to go forward to, and back to: { columns, starts, signature, moved, at, anchor, place }
@@ -195,13 +215,12 @@ export class TabsView {
    * controls for editing; current(), the instrument
    * in use from setUp(); choose({ instrument, tuning, capo }) to change it;
    * setCapo(capo), which does not stop what is playing; tuningOptions(instrument);
-   * sound(); and look(), how to draw tabs: { stems, score, beats, info, chords, tinyChords,
-   * labels, format, size, font, fontName, leftHanded }; ownChords(), the names of the user's own; and shapeOf(name),
-   * how to play a chord, as from firstShape().
+   * sound(); and look(), how to draw tabs: { beats, chords, info, lyrics, score, strings,
+   * labels, format, size, font, fontName, leftHanded }; ownChords(), the names of the user's own; shapeOf(name),
+   * how to play a chord, as from firstShape(); and input(), the device to listen to.
    */
   constructor(player, store) {
     this.#store = store;
-    this.#chordSound = new ChordSound(player, () => store.sound(), (message) => this.#say(message));
     this.#transport = new Transport($('tab-transport'), 'tab', player, {
       steps: (backwards) => this.#steps(backwards),
       start: (backwards) => (backwards ? 0 : placeInBar(this.#tab, this.#steps(false)[0]?.column)),
@@ -209,14 +228,14 @@ export class TabsView {
       wait: store.wait,
       sound: () => store.sound(),
       onStep: (column) => {
-        if (column !== null) this.#chordSound.forget();
+        this.#live.paused = column !== null; // It is not to hear that
         this.#showPlayhead(column);
       },
       onBpm: (bpm) => this.#adjust({ bpm }),
       onRange: () => this.#draw(),
       onProblem: (message) => this.#say(message),
     }, { row: true });
-    $('tab-listen').addEventListener('click', () => this.#transcribe());
+    $('tab-listen').addEventListener('click', () => (this.#listening ? this.#stopListening() : this.#listen()));
     $('tab-signature').append(new Option('None', ''), ...SIGNATURES.map((signature) => new Option(signature)));
     $('tab-signature').addEventListener('change', () => this.#setSignature($('tab-signature').value));
     $('tab-key').append(new Option('None', ''), ...['Major', 'Minor'].map((label, minor) => {
@@ -291,6 +310,12 @@ export class TabsView {
 
   close() {
     this.stop();
+    this.#stopListening();
+  }
+
+  /** Goes over to another input device, if it is listening. */
+  inputChanged() {
+    if (this.#listening) this.#listen();
   }
 
   stop() {
@@ -314,6 +339,7 @@ export class TabsView {
   follow() {
     this.stop();
     const { id, tuning, capo, frets } = this.#store.current();
+    if (this.#listening) this.#listen(); // For other notes
     if (this.#tab?.instrument !== id) {
       this.#at = { column: 0, string: 0 };
       this.#anchor = null;
@@ -324,6 +350,7 @@ export class TabsView {
       } catch {
         this.#tab = newTab(id, tuning); // Nothing kept yet
       }
+      if (isEmpty(this.#tab)) this.#tab = { ...this.#tab, signature: this.#tab.signature || USUAL_TIME };
       this.#findSaved(this.#store.nameOf(id));
     }
     if (this.#place !== null && !this.#store.look().score) { // Off the score, if it is no longer shown
@@ -529,53 +556,10 @@ export class TabsView {
     return this.#raw ?? tabToWriting(this.#tab, $('tab-name').value.trim() || 'Untitled');
   }
 
-  /**
-   * The tab as text, in pieces: { text, score }, score being what goes under it, if
-   * anything. font is its size, and width how much room there is, in pixels.
-   */
+  /** The tab as text, in pieces, as from writeText(). font is its size, and width how much room there is, in pixels. */
   #writeText(font, width) {
-    const { fontName, score: scored, beats: counted } = this.#store.look();
-    // The strings only line up if every letter is as wide
-    const family = `${TAB_FONTS.some(({ name, mono }) => mono && name === fontName) ? `"${fontName}"` : 'Consolas'}, "Courier New", monospace`;
-    const pen = document.createElement('canvas').getContext('2d');
-    pen.font = `100px ${family}`;
-    const letter = (pen.measureText('-').width / 100) * font;
-    const tab = this.#tab;
-    // The clef and what follows it may need more room than the names of the strings
-    const lead = scored ? CLEF + keyWidth(tab) + (tab.signature ? SIGNATURE : 0) + 6 : 0;
-    const indent = Math.max(0, Math.ceil(lead - letter * 3));
-    const across = Math.max(40, Math.floor((width - indent) / letter));
-    const spacing = scored ? 3 : 2; // Notes need more room than numbers
-    const { about, systems, places, legend } = writeTab(tab, '', across, spacing, counted);
-    const music = scored ? score(tab) : null;
-    const firstOne = places.find(Boolean);
-    const pieces = systems.map((rows, i) => ({
-      text: rows.join('\n'), heading: !places[i],
-      score: music && places[i] ? this.#scoreUnder(music, places[i], { indent, letter, signature: places[i] === firstOne ? tab.signature : '' }) : null,
-    }));
-    return { style: { font: `${font}px/1.35 ${family}`, paddingLeft: `${indent}px` }, spacing, about: about.join('\n'), pieces, legend: legend.join('\n') };
-  }
-
-  /** The score of one line of text, with its notes under theirs. */
-  #scoreUnder(music, { from, to, at, width }, { indent, letter, signature }) {
-    const x = (column) => indent + at[column - from] * letter;
-    const total = indent + width * letter;
-    const columns = this.#tab.columns.slice(from, to + 1);
-    const final = to === this.#tab.columns.length - 1 || this.#tab.columns.slice(to + 1).every((c) => !c.bar && isBlank(c));
-    const bars = columns.flatMap(({ bar }, i) => {
-      if (!bar) return [];
-      const last = i === columns.length - 1;
-      const closing = last && final && bar !== ':|';
-      return [{ x: last ? total - (bar === ':|' ? 5.5 : closing ? 3.5 : 1) : x(from + i), bar: closing ? '|]' : bar }];
-    });
-    if (!columns.at(-1).bar) bars.push(final ? { x: total - 3.5, bar: '|]' } : { x: total - 0.5, bar: '|' });
-    const picture = drawScore(this.#tab, music, { from, to }, {
-      x, edge: (column) => x(column) - letter * 1.5, bars, width: total, signature,
-    });
-    const box = Object.assign(document.createElement('div'), { className: 'text-score', contentEditable: 'false' });
-    box.style.marginLeft = `${-indent}px`;
-    box.append(picture);
-    return box;
+    const { fontName, score: scored, beats: counted, lyrics: worded } = this.#store.look();
+    return writeText(this.#tab, { font, mono: TAB_FONTS.some(({ name, mono }) => mono && name === fontName) ? fontName : null, width, scored, counted, worded });
   }
 
   /** Shows the text, at a size in percent. */
@@ -660,16 +644,14 @@ export class TabsView {
     const fitting = tabs.filter(({ name, text }) => plain(`${name} ${readHead(text)}`).includes(words));
     const list = INSTRUMENTS.flatMap(({ id, name: heading }) => {
       const some = fitting.filter(({ text }) => instrumentOf(text) === id);
-      return some.length ? [{ tag: 'h3', text: heading }, ...some.map(({ name, text, transcribed }) => {
-        const sign = transcribed ? Object.assign(document.createElement('span'), { className: 'transcribed', title: 'Transcribed' }) : null;
-        sign?.append(picture(MICROPHONE));
+      return some.length ? [{ tag: 'h3', text: heading }, ...some.map(({ name, text }) => {
         // Like the songs: chosen by one click, played by another, and stopped by the next
         const act = ({ detail }) => {
           if (name !== this.#name) this.#inBook(() => this.#openText(text, name));
           else if (!this.#transport.playing) this.#transport.toggle();
           else if (detail < 2) this.stop();
         };
-        return { tag: 'button', text: name, sign, on: name === this.#name, act };
+        return { tag: 'button', text: name, on: name === this.#name, act };
       })] : [];
     });
     fillPicks($('tab-list'), list.length ? list : [{ tag: 'p', text: tabs.length ? 'No tab like that' : 'You have not saved any tabs yet' }]);
@@ -711,7 +693,7 @@ export class TabsView {
   /** A new tab for the instrument in use. */
   #empty() {
     const { id, tuning, capo, frets } = this.#store.current();
-    return { ...newTab(id, tuning), capo, frets };
+    return { ...newTab(id, tuning), signature: USUAL_TIME, capo, frets };
   }
 
   async #startNew() {
@@ -855,7 +837,7 @@ export class TabsView {
   }
 
   #showPlayhead(column) {
-    const at = column === null ? null : $('segments').querySelector(`.cell[data-column="${column}"]`);
+    const at = column === null ? null : $('segments').querySelector(`:is(.cell, .chord)[data-column="${column}"]`);
     if (!at) {
       this.#playhead.remove();
       return;
@@ -902,6 +884,7 @@ export class TabsView {
   }
 
   #put(tab) {
+    this.#cutPlayed();
     this.#tab = tab;
     // On the score, the cursor stays where it is, and notes come and go
     if (this.#place !== null) this.#at = { ...this.#at, string: stringAt(tab, this.#at.column, this.#place) };
@@ -910,6 +893,7 @@ export class TabsView {
     this.#say('');
     this.#draw();
     this.#settle();
+    this.#transport.measure();
   }
 
   #settle() {
@@ -966,6 +950,7 @@ export class TabsView {
    * is for one on the score.
    */
   #choose(at, anchor = null, place = null) {
+    this.#cutPlayed();
     this.#at = at;
     this.#place = place;
     this.#anchor = anchor && (anchor.column !== at.column || anchor.string !== at.string) ? anchor : null;
@@ -1025,6 +1010,15 @@ export class TabsView {
       return;
     }
     if (event.target.closest('.over-card')) return;
+    if (event.target.closest('.word-field')) return;
+    const under = event.target.closest('.word');
+    if (under) {
+      const { column } = under.dataset;
+      if (document.activeElement.closest('.over-card, .word')) document.activeElement.blur();
+      this.#writeUnder(Number(column));
+      this.#naming = true;
+      return;
+    }
     const slot = event.target.closest('.chord, .above, .picking');
     if (slot) {
       const { column } = slot.dataset; // Found first, as the name of another one is taken now, which draws the tab again
@@ -1125,6 +1119,41 @@ export class TabsView {
     card.style.marginLeft = `${out / (this.#store.look().size / 100)}px`;
     field.focus();
     field.select();
+  }
+
+  /** Lets what is sung at a column be typed right there. A space or a dash goes on to the next note. */
+  #writeUnder(column) {
+    const slot = $('segments').querySelector(`.word[data-column="${column}"]`);
+    if (!slot) return;
+    const { word = '' } = this.#tab.columns[column];
+    const field = Object.assign(document.createElement('input'), { type: 'text', className: 'word-field', value: word, maxLength: WORD_LENGTH, autocomplete: 'off', spellcheck: false });
+    field.setAttribute('aria-label', 'Lyrics');
+    let done = false;
+    const finish = (take, next = false) => {
+      if (done) return;
+      done = true;
+      const text = field.value.trim();
+      field.remove();
+      if (take && text !== word) this.#inPlace(() => this.#change(withWord(this.#tab, column, text)));
+      if (!next) return;
+      const to = this.#tab.columns.findIndex(({ cells }, i) => i > column && cells?.some(Boolean));
+      if (to < 0) this.#focus();
+      else this.#writeUnder(to);
+    };
+    field.addEventListener('blur', () => finish(true));
+    field.addEventListener('keydown', (event) => {
+      event.stopPropagation(); // Not for the tab
+      const { key } = event;
+      if (![' ', '-', 'Tab', 'Enter', 'Escape'].includes(key)) return;
+      event.preventDefault();
+      if (key === '-' && field.value.trim()) field.value += '-';
+      finish(key !== 'Escape', [' ', '-', 'Tab'].includes(key));
+      if (key === 'Enter' || key === 'Escape') this.#focus();
+    });
+    slot.append(field);
+    field.focus();
+    field.select();
+    field.scrollIntoView({ block: 'nearest' });
   }
 
   #pointerMove(event) {
@@ -1389,17 +1418,13 @@ export class TabsView {
       event.preventDefault();
       if (event.target.closest('.over-card')) return;
       update();
-      $('tab-menu-listen').hidden = $('tab-menu-bars').hidden = $('tab-menu-line').hidden = this.#asText; // Nothing can be put in there
+      $('tab-menu-bars').hidden = $('tab-menu-line').hidden = this.#asText; // Nothing can be put in there
       const over = event.target.closest('.chord, .above, .picking');
       const column = this.#placeOf(event.target)?.column ?? this.#spotAt(event)?.column ?? (over && Number(over.dataset.column));
       const { from, to } = this.#area();
       if (!this.#asText && column !== undefined && column !== null && (column < from || column > to)) this.#choose(this.#placeOf(event.target) ?? { column, string: 0 });
       spot = [event.clientX, event.clientY];
       showAt(menu);
-    });
-    $('tab-menu-listen').addEventListener('click', () => {
-      menu.hidePopover();
-      this.#transcribe();
     });
     $('tab-menu-bars').addEventListener('click', () => {
       menu.hidePopover();
@@ -1489,23 +1514,66 @@ export class TabsView {
     this.#insert(this.#area().to + 1, true);
   }
 
-  /** Inserts as many empty columns as are highlighted, or one, and goes to the first. */
-  /** Listens to something being played, to be put in at the cursor. */
-  #transcribe() {
+  // ---------- Playing into it ----------
+
+  /** Turns the microphone on. What is played is written from the cursor on. */
+  async #listen() {
     this.stop();
-    const { signature, bpm } = this.#tab;
-    this.#store.transcribe({ signature, bpm }, (played) => {
-      const fresh = isEmpty(this.#tab);
-      const { column } = this.#at;
-      const { tab, last } = pasteBars(this.#tab, played.columns, column);
-      this.#anchor = null;
-      this.#place = null;
-      this.#at = { column: Math.min(last + 1, tab.columns.length - 1), string: Math.max(0, this.#at.string) };
-      this.#change(fresh ? { ...tab, bpm: played.bpm } : tab);
-      this.#focus();
-    });
+    this.#listening = true;
+    this.#showListening();
+    this.#focus();
+    try {
+      const ready = await this.#live.start(this.#store.input(), this.#store.current());
+      if (!ready || !this.#listening) return;
+      this.#meter.start(ready.input);
+      $('tab-device').textContent = ready.device.label;
+    } catch (error) {
+      this.#stopListening();
+      this.#say(inputProblem(error));
+    }
   }
 
+  #stopListening() {
+    if (!this.#listening) return;
+    this.#listening = false;
+    this.#played = null;
+    this.#live.stop();
+    this.#meter.stop();
+    this.#showListening();
+  }
+
+  #showListening() {
+    $('tab-listen').setAttribute('aria-pressed', String(this.#listening));
+    $('tab-input').hidden = !this.#listening;
+  }
+
+  /** Writes all that was played since the cursor was put where it is, each note or chord after the last. It may be another than was first heard. */
+  #writePlayed(strums) {
+    if (this.#asText || $('view-tabs').hidden) return;
+    const ready = tabInstrument(this.#tab);
+    const moments = new Fingering(ready).finger(strums);
+    const shown = JSON.stringify(moments.map(({ frets }) => frets));
+    if (!moments.length || shown === this.#played?.shown) return;
+    this.#played ??= { tab: this.#tab, column: this.#at.column, key: `played ${++this.#times}` };
+    this.#played.shown = shown;
+    let { tab, column } = this.#played;
+    for (const { frets } of moments) ({ tab, next: column } = withPlayed(tab, column, frets));
+    this.#at = { column: Math.min(column, tab.columns.length - 1), string: Math.max(0, this.#at.string) };
+    this.#anchor = null;
+    this.#place = null;
+    this.#writing = true;
+    this.#change(tab, this.#played.key);
+    this.#writing = false;
+  }
+
+  /** What is played after this goes where the cursor is now. */
+  #cutPlayed() {
+    if (!this.#listening || this.#writing) return;
+    this.#played = null;
+    this.#live.cut();
+  }
+
+  /** Inserts as many empty columns as are highlighted, or one, and goes to the first. */
   #insert(column, ending = false) {
     const { from, to } = this.#area();
     this.#at = { column, string: this.#at.string };
@@ -1630,9 +1698,10 @@ export class TabsView {
 
     this.#width = this.#paper ? PAPER + PADDING : $('segments').clientWidth;
     const labels = this.#labels(look.labels);
-    const widths = evenWidths(tab.columns.map((column, i) => (
-      // Two small pictures side by side need more room
-      Math.max(columnWidth(column, labels[i], this.#sizes), look.tinyChords && column.chord && tab.columns[i + 1]?.chord ? TINY.wide + 4 : 0))), this.#sizes.column);
+    const names = this.#namesOver(look);
+    const widths = evenWidths(tab.columns.map((column, i) => columnWidth(column, labels[i], this.#sizes)), this.#sizes.column);
+    if (names.pictured) spread(tab.columns, widths, (_, i) => (names.at(i) ? TINY.wide + 4 : 0));
+    if (look.lyrics) spread(tab.columns, widths, ({ word }) => (word ? widthOf(word, WORDS) + 8 : 0));
     const all = wrap(tab, widths, (this.#width - PADDING) / (size / 100), CLEF + (look.score ? keyWidth(tab) : 0));
     const music = look.score && !this.#asText ? score(tab) : null;
     const beats = look.beats && tab.signature ? beatMarks(tab) : null;
@@ -1644,8 +1713,7 @@ export class TabsView {
     this.#staves.clear();
     sheet.style.setProperty('--font-name', `"${look.fontName}"`);
     if (look.info && !this.#asText) sheet.append(drawTabHead(this.#tab, { range: this.#transport.range, moved: this.#tab.moved ?? 0, fields: this.#paper ? {} : FIELDS }));
-    if (look.chords && !this.#asText) sheet.append(...this.#drawChords(look.leftHanded));
-    if (!this.#asText) sheet.append(...all.map((line) => this.#drawLine(line, { look, labels, widths, music, beats })));
+    if (!this.#asText) sheet.append(...all.map((line) => this.#drawLine(line, { look, names, labels, widths, music, beats })));
     $('segments').replaceChildren(sheet);
     this.#format = look.format;
     $('view-tabs').classList.toggle('as-text', this.#asText);
@@ -1655,23 +1723,26 @@ export class TabsView {
     else if (!this.#paper) this.#showChosen();
   }
 
-  /** The chords that are named in the tab, as pictures. */
-  #drawChords(leftHanded) {
-    const names = [...new Set(this.#tab.columns.flatMap(({ chord }) => chord ?? []))];
-    const box = Object.assign(document.createElement('div'), { className: 'song-shapes' });
-    box.append(...names.flatMap((name) => {
-      const shape = this.#store.shapeOf(name);
-      if (!shape) return [];
-      const figure = document.createElement('figure');
-      const { midis } = shape.way;
-      if (!this.#paper) figure.append(playButton(name, () => {
-        this.#transport.stop();
-        this.#chordSound.play(midis);
-      }));
-      figure.append(Object.assign(document.createElement('figcaption'), { textContent: name }), drawShape(shape.chord, shape.way, leftHanded));
-      return [figure];
-    }));
-    return box.children.length ? [box] : [];
+  /**
+   * What is written over the columns: at(column), the name of a chord or undefined, and wayAt(column), how to play it, for a small picture. With
+   * pictures, strums that have no name are named by their notes, once each time that they change.
+   */
+  #namesOver({ chords: pictured }) {
+    const { columns, capo } = this.#tab;
+    if (!pictured) return { pictured: false, at: (i) => columns[i].chord, wayAt: () => null };
+    const found = new Map();
+    let last = null;
+    columns.forEach(({ chord, cells }, i) => {
+      const frets = cells?.map((cell) => (typeof cell?.fret === 'number' ? cell.fret : null)) ?? [];
+      const pressed = frets.filter((fret) => fret > 0);
+      const midis = frets.flatMap((fret, string) => (fret === null ? [] : [pitchOf(this.#tab, newNote(fret), string) - capo]));
+      const strummed = midis.length > 2 ? { frets, first: pressed.length ? Math.min(...pressed) : 0 } : null;
+      const name = chord ?? (strummed ? nameNotes(midis)?.name : null);
+      if (!name || (!chord && name === last)) return;
+      last = name;
+      found.set(i, { name, way: (chord ? this.#store.shapeOf(name)?.way : null) ?? strummed });
+    });
+    return { pictured: found.size > 0, at: (i) => found.get(i)?.name, wayAt: (i) => found.get(i)?.way ?? null };
   }
 
   /** What to write for each cell: { text, name }, with the note's name if it goes after its number. */
@@ -1684,8 +1755,8 @@ export class TabsView {
     }));
   }
 
-  #drawLine({ from, to, first, final, whole }, { look, labels, widths, music, beats }) {
-    const { stems } = look;
+  #drawLine({ from, to, first, final, whole }, { look, names, labels, widths, music, beats }) {
+    const { strings: tabbed, lyrics } = look;
     const box = Object.assign(document.createElement('div'), { className: 'tab-line' });
     Object.assign(box.dataset, { from, to });
     const columns = this.#tab.columns.slice(from, to + 1);
@@ -1705,31 +1776,32 @@ export class TabsView {
       box.append(element);
       return element;
     };
-    const tiny = look.tinyChords && this.#tab.columns.some(({ chord }) => chord) ? TINY.high : 0;
     const template = [lead, ...widths.slice(from, to + 1), ...(adding ? [END] : [])];
     box.style.gridTemplateColumns = template.map((width) => `${width}px`).join(' ');
     const has = (test) => columns.some((c) => c.above?.some(test));
-    const chords = this.#paper && !columns.some((c) => c.chord) ? 0 : 20; // Room to put one, except on a page
-    box.style.gridTemplateRows = `${chords && chords + tiny}px ${has(isPicking) ? 24 : 0}px ${has((sign) => !isPicking(sign)) ? 20 : 0}px ${beats ? 16 : 0}px repeat(${strings}, var(--row)) ${stems ? 20 : 0}px auto`;
+    const chords = this.#paper && !columns.some((c, i) => names.at(from + i)) ? 0 : 20; // Room to put one, except on a page
+    const words = !lyrics || (this.#paper && !this.#tab.columns.some(({ word }) => word)) ? 0 : 22;
+    box.style.gridTemplateRows = `${chords && chords + (names.pictured ? TINY.high : 0)}px ${has(isPicking) ? 24 : 0}px ${has((sign) => !isPicking(sign)) ? 20 : 0}px ${beats ? 16 : 0}px repeat(${strings}, ${tabbed ? 'var(--row)' : '0px'}) auto ${words}px`;
+    box.classList.toggle('without-tab', !tabbed);
     box.style.setProperty('--strings', strings);
     box.classList.toggle('ended', final || Boolean(columns.at(-1).bar && columns.at(-1).bar !== HIDDEN));
 
-    for (let string = 0; string < strings; string++) {
+    for (let string = 0; string < strings && tabbed; string++) {
       add('string-line', 1, row(string));
       if (adding) add('string-line', template.length, row(string));
     }
-    add('clef', 1, `${row(0)} / ${row(strings)}`).append(...['T', 'A', 'B'].map((letter) => (
+    if (tabbed) add('clef', 1, `${row(0)} / ${row(strings)}`).append(...['T', 'A', 'B'].map((letter) => (
       Object.assign(document.createElement('b'), { textContent: letter }))));
-    if (signature) {
+    if (signature && tabbed) {
       const mark = add('signature', 1, `${row(0)} / ${row(strings)}`);
       mark.style.marginLeft = `${CLEF + signs}px`;
       mark.append(...signature.split('/').map((number) => (
         Object.assign(document.createElement('b'), { textContent: [...number].map(digit).join('') }))));
     }
-    if (adding) add('bar last', template.length, `${row(0)} / ${row(strings)}`).append(drawBar('|]'));
+    if (adding && tabbed) add('bar last', template.length, `${row(0)} / ${row(strings)}`).append(drawBar('|]'));
     columns.forEach((column, i) => {
       const place = i + 2;
-      for (let string = 0; string < strings; string++) {
+      for (let string = 0; string < strings && tabbed; string++) {
         const cell = add('cell', place, row(string));
         Object.assign(cell.dataset, { column: from + i, string });
         const note = column.cells?.[string];
@@ -1739,6 +1811,7 @@ export class TabsView {
         if (note) number.append(...drawAfter(note, labels[from + i][string]));
         cell.append(number);
       }
+      if (column.bar && !tabbed) return;
       if (column.bar) {
         const bar = add('bar', place, `${row(0)} / ${row(strings)}`);
         bar.classList.toggle('last', i === columns.length - 1);
@@ -1755,9 +1828,14 @@ export class TabsView {
       const slot = add('chord', place, 1);
       slot.dataset.column = from + i;
       slot.title = 'Chord';
-      slot.append(Object.assign(document.createElement('b'), { textContent: column.chord ?? '' }));
-      const shape = tiny && column.chord ? this.#store.shapeOf(column.chord) : null;
-      if (shape) add('tiny-chord', place, 1).append(svg('svg', { width: TINY.wide, height: TINY.high }, drawTiny(shape.way, 0, 0)));
+      slot.append(Object.assign(document.createElement('b'), { textContent: names.at(from + i) ?? '' }));
+      const way = names.wayAt(from + i);
+      if (way) add('tiny-chord', place, 1).append(svg('svg', { width: TINY.wide, height: TINY.high }, drawTiny(way, 0, 0)));
+      if (words) {
+        const under = add('word', place, row(strings) + 1, column.word ?? '');
+        under.dataset.column = from + i;
+        under.title = 'Lyrics';
+      }
       const [picking, signs] = [column.above.filter(isPicking), column.above.filter((sign) => !isPicking(sign))];
       if (picking.length) {
         const over = add('picking', place, 2);
@@ -1765,13 +1843,10 @@ export class TabsView {
         over.append(...drawPicking(picking));
       }
       if (signs.length) add('above', place, 3, signs.map((sign) => LOOKS[sign] ?? sign).join(' ')).dataset.column = from + i;
-      // From the lowest note down
-      const lowest = column.cells.findLastIndex((cell) => cell !== null);
-      if (stems && lowest >= 0) add('stem', place, `${row(lowest)} / ${row(strings) + 1}`);
     });
 
     // Ties and slurs, which may go on to the next line
-    for (let string = 0; string < strings; string++) {
+    for (let string = 0; string < strings && tabbed; string++) {
       const links = this.#linksOn(string).filter((link) => link.from <= to && link.to >= from);
       for (const link of links) {
         const [start, last] = [Math.max(link.from, from), Math.min(link.to, to)];
@@ -1798,13 +1873,15 @@ export class TabsView {
         x, edge: (column) => edges[column - from], bars, width: total, signature,
       });
       picture.style.gridColumn = '1 / -1';
-      picture.style.gridRow = String(row(strings) + 1);
+      picture.style.gridRow = String(row(strings));
       box.append(picture);
       this.#staves.set(picture, { from, to, x, edges: [...edges.slice(0, -1), total] });
       // A bracket on the left holds the two together
-      box.classList.add('together');
-      box.style.setProperty('--below', `${depthBelow(picture)}px`);
-      add('bracket', 1, `${row(0)} / -1`);
+      if (tabbed) {
+        box.classList.add('together');
+        box.style.setProperty('--below', `${depthBelow(picture)}px`);
+        add('bracket', 1, `${row(0)} / -2`);
+      }
     }
 
     if (whole && lines(this.#tab).length > 1) {
@@ -1831,7 +1908,18 @@ export class TabsView {
     return links;
   }
 
+  /** Without the strings, the cursor is always on the score: on the note that is there, or in the middle. */
+  #ontoScore() {
+    if (this.#place !== null || this.#anchor || this.#store.look().strings || this.#asText) return;
+    const { column, string } = this.#at;
+    const { cells = [] } = this.#tab.columns[column];
+    const at = cells[string] ? string : cells.findIndex(Boolean);
+    this.#place = at < 0 ? MIDDLE[clefOf(this.#tab).clef] : placeOf(this.#tab, pitchOf(this.#tab, cells[at], at)).place;
+    this.#at = { column, string: at };
+  }
+
   #showChosen() {
+    this.#ontoScore();
     const { from, to, top, bottom } = this.#area();
     const { column, string } = this.#at;
     for (const old of $('segments').querySelectorAll('.cursor')) old.classList.remove('cursor');
@@ -1843,7 +1931,7 @@ export class TabsView {
       return;
     }
     const cell = $('segments').querySelector(`.cell[data-column="${column}"][data-string="${string}"]`);
-    if (!this.#transport.playing) cell.scrollIntoView({ block: 'nearest' });
+    if (!this.#transport.playing) cell?.scrollIntoView({ block: 'nearest' });
     if (!this.#anchor) {
       cell.classList.add('cursor');
       return;
@@ -1855,7 +1943,7 @@ export class TabsView {
       const box = Object.assign(document.createElement('div'), { className: 'highlight' });
       box.style.gridColumn = `${Math.max(first, from) - first + 2} / ${Math.min(last, to) - first + 3}`;
       // Whole columns are chosen on the score as well
-      box.style.gridRow = `${top + FIRST_ROW} / ${bottom - top + 1 === this.#strings ? -1 : bottom + FIRST_ROW + 1}`;
+      box.style.gridRow = `${top + FIRST_ROW} / ${bottom - top + 1 === this.#strings ? -2 : bottom + FIRST_ROW + 1}`;
       line.append(box);
     }
   }

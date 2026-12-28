@@ -1,10 +1,11 @@
-// Plays a chord by itself: strummed, and then one note at a time, up and back down. Also makes the button for that.
+// Plays a chord by itself: strummed, then one note at a time, up and back down, and strummed again. Also makes the button for that.
 
 import { svg } from './svg.js';
 
 const RING = 4.2; // Seconds a chord sounds
 const PAUSE = 1.3; // From a chord to its arpeggio
 const NEXT = 0.3; // From each note of that to the next
+const LAST = 0.25; // More than that to the last strum
 const AHEAD = 0.08; // How long before a note is due it is handed over
 
 export class ChordSound {
@@ -30,7 +31,7 @@ export class ChordSound {
     this.#run++;
   }
 
-  /** Strums a chord, its notes given by string. arpeggio also plays them one at a time after that. */
+  /** Strums a chord, its notes given by string. arpeggio also plays them one at a time after that, and strums it again. */
   async play(midis, arpeggio = true) {
     const run = ++this.#run;
     this.#player.stop();
@@ -45,12 +46,16 @@ export class ChordSound {
       this.#player.strum(notes, sound, next, RING);
       if (!arpeggio) return;
       next += PAUSE;
+      const due = () => new Promise((resolve) => { setTimeout(resolve, Math.max(0, next - AHEAD - context.currentTime) * 1000); });
       for (const note of [...notes, ...notes.toReversed().slice(1)]) {
-        await new Promise((resolve) => { setTimeout(resolve, Math.max(0, next - AHEAD - context.currentTime) * 1000); });
+        await due();
         if (run !== this.#run) return;
         this.#player.pluck(note, sound, next, RING, notes.indexOf(note) / Math.max(1, notes.length - 1));
         next += NEXT;
       }
+      next += LAST;
+      await due();
+      if (run === this.#run) this.#player.strum(notes, sound, next, RING);
     } catch (error) {
       this.#onProblem(`The recording could not be played: ${error.message}`);
     }

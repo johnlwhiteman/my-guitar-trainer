@@ -256,5 +256,5 @@ test('a capo leaves a song in its key, and changes the frets and the shapes of t
     }
   }
   const tab = arrange(findSong('amazing-grace'), { version: 'intermediate', position: 0, transpose: 0 }, setUp(findInstrument('guitar'), 'standard', undefined, 5));
-  assert.deepEqual([tab.key, chordsOf(tab)[0]], ['C', 'G']); // Which sounds as C there
+  assert.deepEqual([tab.key, chordsOf(tab)[0]], ['C', 'C']); // Called as it sounds
 });

@@ -5,7 +5,7 @@ to FLAC for this app.
 
 | Folder  | Used for | Recording | Licence |
 | ------- | -------- | --------- | ------- |
-| `steel` | Acoustic guitar | 2017 Martin HD-28 Vintage Series, by Jeff Learman, from the [Discord SFZ GM Bank](https://github.com/sfzinstruments/Discord-SFZ-GM-Bank) | CC0 (public domain) |
+| `steel` | Acoustic guitar | Archtop guitar played with a pick, from [Shinyguitar](https://github.com/sfzinstruments/karoryfer.shinyguitar) by Karoryfer Lecolds, played by D. Smolken | CC0 (public domain) |
 | `electric` | Electric guitar | Epiphone Emily the Strange, from [Emilyguitar](https://github.com/sfzinstruments/karoryfer.emilyguitar) by Karoryfer Lecolds | CC0 (public domain) |
 | `bass`  | Bass     | Squier Jazz Bass, from [Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass) by Karoryfer Lecolds | CC0 (public domain) |
 | `nylon` | Classical guitar, ukulele | [ClassicalGuitar-multisampled](https://freesound.org/people/quartertone/packs/11573/) by quartertone (Freesound), by way of [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) by Nicholaus Brosowsky | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and CC BY 3.0 in tonejs-instruments |
@@ -47,7 +47,7 @@ unmodified, and under the [Apache License 2.0](src/vendor/vosk/LICENSE).
 
 # Note recognition
 
-The Live Transcriber finds notes with the neural network of [Basic Pitch](https://github.com/spotify/basic-pitch),
+The microphone of the Tab Editor finds notes with the neural network of [Basic Pitch](https://github.com/spotify/basic-pitch),
 Copyright 2022 Spotify AB, under the [Apache License 2.0](src/vendor/basic-pitch/LICENSE), with its
 [notices](src/vendor/basic-pitch/NOTICE). Only the numbers it learned are included, taken out of its model
 file and put in one of their own. The code that runs it was written for this app.

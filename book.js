@@ -62,8 +62,8 @@ export class Book {
     const { file, summary: saved } = this.#state;
     if (file) return summary(this.#content) !== saved;
     if (this.#keeper.loadLibrary().length) return true;
-    const { tabs, transcriber } = this.#keeper.loadSettings();
-    return [...Object.values(tabs), transcriber?.text].some((text) => {
+    const { tabs } = this.#keeper.loadSettings();
+    return Object.values(tabs).some((text) => {
       const tab = read(text);
       return tab && !isEmpty(tab);
     });
@@ -89,7 +89,7 @@ export class Book {
   /** Starts an empty book. How things are set stays. */
   close() {
     const settings = this.#keeper.loadSettings();
-    this.#keeper.saveSettings({ ...settings, tabs: {}, tabNames: {}, transcriber: { ...settings.transcriber, text: '', name: null } });
+    this.#keeper.saveSettings({ ...settings, tabs: {}, tabNames: {} });
     this.#keeper.saveLibrary([]);
     this.#state = {};
   }

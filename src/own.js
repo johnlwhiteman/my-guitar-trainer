@@ -59,7 +59,7 @@ export class Own {
 
   hasSong = (name) => this.#songs.some((song) => song.name.toLowerCase() === name.toLowerCase());
 
-  /** Saves a song, { name, song, version, position, transpose, tuning, capo, shapes, key, text }, in place of any other that has its name or is called old. */
+  /** Saves a song, { name, song, version, position, transpose, tuning, capo, style, shapes, key, text }, in place of any other that has its name or is called old. */
   saveSong = (song, old = song.name) => this.#change({
     songs: [...this.#songs.filter(({ name }) => ![song.name, old].some((other) => other.toLowerCase() === name.toLowerCase())), song],
   });
@@ -78,7 +78,7 @@ export class Own {
   });
   removeAdded = (name) => this.#change({ added: this.#added.filter((song) => song.name !== name) });
 
-  /** The scales, as { name, steps }, steps being half steps over the root, and the chord progressions, as { name, chords }, in numerals. */
+  /** The scales, as { name, steps, tab, root }, steps being half steps over the root and tab how it is written out from there, if that was changed, and the chord progressions, as { name, chords }, in numerals. */
   get scales() {
     return [...this.#scales].sort(byName);
   }
@@ -133,10 +133,10 @@ function readChord({ instrument, name, tuning, frets, fingers, tonic } = {}) {
   return { instrument, name: known, tuning: { name: tuning.name, notes: tuning.notes }, frets, fingers, tonic: ((tonic % 12) + 12) % 12 };
 }
 
-function readScale({ name, steps } = {}) {
+function readScale({ name, steps, tab, root } = {}) {
   const known = cleanName(name, SCALE_NAME);
   const read = Array.isArray(steps) ? [...new Set(steps)].filter((step) => Number.isInteger(step) && step >= 0 && step < 12).sort((a, b) => a - b) : [];
-  return known && read.length > 1 && read[0] === 0 ? { name: known, steps: read } : null;
+  return known && read.length > 1 && read[0] === 0 ? { name: known, steps: read, ...(typeof tab === 'string' && Number.isInteger(root) ? { tab, root } : {}) } : null;
 }
 
 function readProgression({ name, chords } = {}) {
@@ -145,13 +145,14 @@ function readProgression({ name, chords } = {}) {
 }
 
 /** song is what it was made from, by its id in songs.js, and text the tab as it is now. */
-function readSaved({ name, song, version, position, transpose, tuning, capo, shapes, key, text } = {}) {
+function readSaved({ name, song, version, position, transpose, tuning, capo, style, shapes, key, text } = {}) {
   const known = cleanName(name, SONG_NAME);
   if (!known || [song, version, key, text].some((part) => typeof part !== 'string') || !Number.isInteger(position)) return null;
   return {
     name: known, song, version, position, key, text,
     tuning: typeof tuning === 'string' ? tuning : 'standard',
     capo: Number.isInteger(capo) && capo >= 0 && capo <= 12 ? capo : 0,
+    style: typeof style === 'string' ? style : 'usual',
     ...(Number.isInteger(transpose) ? { transpose } : {}), // Those that were saved first have only the key
     shapes: Object.fromEntries(Object.entries(shapes ?? {}).filter(([, shape]) => typeof shape === 'string')),
   };

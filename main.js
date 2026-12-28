@@ -22,7 +22,7 @@ const SETTINGS_VERSION = 2;
 
 // Fills in anything missing or damaged.
 function cleanSettings(value) {
-  const { input, output, instrument, tunings, materials, frets, capo, reversed, leftHanded, skin, sound, metronome, tab, tabs, tabNames, tabTools, playerMetronome, chordEditor, transcriber, earLevel, earTrack, folded, playerWait, songBook, scales, zooms, stems, score, beats, tabInfo, tabChords, tabTinyChords, tabFormat, labels, tabSize, tabFont, tabFontName, version } = value ?? {};
+  const { input, output, instrument, tunings, materials, frets, capo, reversed, leftHanded, skin, sound, metronome, tab, tabs, tabNames, tabTools, playerMetronome, chordEditor, transcriber, earLevel, earTrack, playerWait, songBook, scales, zooms, score, beats, tabInfo, tabPictures, tabLyrics, tabStrings, tabFormat, labels, tabSize, tabFont, tabFontName, version } = value ?? {};
   return {
     version: SETTINGS_VERSION,
     // A device is stored as { id, label }, or null for the system default
@@ -38,14 +38,13 @@ function cleanSettings(value) {
     tabs: cleanTabs(tabs, tab),
     tabNames: cleanChoices(tabNames), // What those are saved as in the book, if they are
     tabTools: tabTools !== false, // Whether the controls for editing are shown
-    folded: ['transcriber'].filter((part) => Array.isArray(folded) && folded.includes(part)), // What is hidden in the other editors
     // How tabs are drawn
-    stems: stems === true,
     score: score !== false,
     beats: beats !== false,
     tabInfo: tabInfo !== false,
-    tabChords: tabChords === true, // Pictures of them, over the tab
-    tabTinyChords: tabTinyChords === true, // Small ones, where they are played
+    tabPictures: tabPictures !== false, // Small ones of the chords, over them
+    tabLyrics: tabLyrics !== false,
+    tabStrings: tabStrings !== false, // The tab itself. Without it there is only the score
     tabFormat: tabFormat === 'text' ? 'text' : 'tab',
     labels: ['notes', 'both'].includes(labels) ? labels : 'frets',
     tabSize: Number.isInteger(tabSize) && tabSize >= 50 && tabSize <= 200 ? tabSize : 100,
@@ -59,25 +58,22 @@ function cleanSettings(value) {
       tunings: cleanChoices(chordEditor?.tunings),
       capo: Number.isInteger(chordEditor?.capo) && chordEditor.capo >= 0 && chordEditor.capo <= 24 ? chordEditor.capo : 0,
     },
-    transcriber: {
-      timed: transcriber?.timed !== false, // Whether pauses are kept
-      signature: typeof transcriber?.signature === 'string' && /^(\d{1,2}\/[48])?$/.test(transcriber.signature) ? transcriber.signature : '4/4',
-      text: typeof transcriber?.text === 'string' ? transcriber.text : '', // What is being worked on, as a tab
-      name: typeof transcriber?.name === 'string' ? transcriber.name : null, // What that is saved as in the book, if it is
-    },
+    // There used to be a transcriber. What was in it is put in the book, once
+    ...(typeof transcriber?.text === 'string' && transcriber.text && !transcriber.name ? { transcriber: { text: transcriber.text } } : {}),
     earLevel: Number.isInteger(earLevel) && earLevel >= 1 && earLevel <= 10 ? earLevel : 1,
     earTrack: typeof earTrack === 'string' ? earTrack : 'ear-notes', // The one opened last
     songBook: { // What is shown of a song
       version: ['simple', 'intermediate', 'hard'].includes(songBook?.version) ? songBook.version : 'simple',
-      info: songBook?.info !== false, // Who wrote it, and its chords
+      info: songBook?.info !== false, // Who wrote it, and how it is set up
+      beats: songBook?.beats === true,
+      text: songBook?.text === true, // The tab in text format
       tab: songBook?.tab !== false,
       score: songBook?.score !== false,
       lyrics: songBook?.lyrics !== false,
-      strumming: songBook?.strumming === true,
-      hearNotes: songBook?.hearNotes !== false,
       hearChords: songBook?.hearChords === true, // Strummed
-      neck: songBook?.neck !== false, // The fretboard beside it
-      cat: songBook?.cat !== false,
+      chords: songBook?.chords !== false, // Small pictures of them, under their names
+      scoreFirst: songBook?.scoreFirst !== false, // The score over the tab
+      scroll: ![false, 'off'].includes(songBook?.scroll), // While it plays. It used to have a name
     },
     scales: { // For the scale editor, and practice with scales
       instrument: typeof scales?.instrument === 'string' ? scales.instrument : null, // As in use, unless another is chosen there
@@ -88,10 +84,10 @@ function cleanSettings(value) {
       label: scales?.label === 'degrees' ? 'degrees' : 'notes',
       capo: Number.isInteger(scales?.capo) && scales.capo >= 0 && scales.capo <= 12 ? scales.capo : 0,
       rhythm: ['1', '2', '3', '4'].includes(scales?.rhythm) ? scales.rhythm : '2',
-      progression: typeof scales?.progression === 'string' ? scales.progression : 'none',
+      strings: typeof scales?.strings === 'string' ? scales.strings : 'all', // Which to practice on, such as '0-1'
+      each: [0, 2, 3, 4].includes(scales?.each) ? scales.each : 0, // Notes on each string, or 0 for any
       bpm: Number.isInteger(scales?.bpm) && scales.bpm >= 30 && scales.bpm <= 250 ? scales.bpm : 80,
-      show: Object.fromEntries(['info', 'board', 'chords', 'tab', 'score', 'strumming', 'hearNotes', 'hearChords'].map((part) => [
-        part, typeof scales?.show?.[part] === 'boolean' ? scales.show[part] : part !== 'strumming'])),
+      show: Object.fromEntries(['info', 'board', 'tab', 'score'].map((part) => [part, scales?.show?.[part] !== false])),
     },
     zooms: Object.fromEntries(Object.entries(zooms ?? {}).filter(([, zoom]) => Number.isInteger(zoom) && zoom >= 50 && zoom <= 200)), // In percent, by view
     playerWait: { // Before the player starts
@@ -139,7 +135,7 @@ function saveSettings(settings) {
 
 const libraryFile = () => path.join(app.getPath('userData'), 'tabs.json');
 
-/** The tabs saved in the book, as a list of { name, text, transcribed }. */
+/** The tabs saved in the book, as a list of { name, text }. */
 function loadLibrary() {
   if (!fs.existsSync(libraryFile())) return [];
   try {
@@ -265,7 +261,7 @@ function showAbout() {
   });
 }
 
-const ZOOMED = ['tabs', 'chords', 'tunings', 'scales', 'transcriber', 'songs', 'scale-practice']; // Views that can be made larger and smaller
+const ZOOMED = ['tabs', 'chords', 'tunings', 'scales', 'songs', 'scale-practice']; // Views that can be made larger and smaller
 
 /** The menu while one of the views is shown, or none of those in it. */
 function buildMenu(shown = 'home') {
@@ -302,7 +298,6 @@ function buildMenu(shown = 'home') {
         { type: 'separator' },
         view('tuner', '&Tuner'),
         view('metronome', '&Metronome'),
-        view('transcriber', '&Live Transcriber'),
       ],
     },
     {

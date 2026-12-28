@@ -50,9 +50,6 @@ function changesOf(tab, first) {
   return strokes;
 }
 
-/** Whether a note that is played is one of a strum. */
-export const isStrum = ({ string }) => typeof string !== 'number';
-
 /**
  * The steps of a tab, as from tabSteps(), with strums, and stroke, 'D' or 'U', where there is one. shapeOf(chord) is
  * how to play a chord. under is whether they go under the melody: softly, and only where the chord changes.

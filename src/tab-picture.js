@@ -2,15 +2,19 @@
 // clicked on. The tab editor has its own, larger, way of doing it.
 
 import { score } from './score.js';
-import { digit, drawScore, keyWidth } from './score-view.js';
+import { SPACE, digit, drawScore, keyWidth } from './score-view.js';
 import { svg } from './svg.js';
 import { FINGERS, HIDDEN } from './tab.js';
+import { beatMarks } from './tab-time.js';
 
 const [CLEF, SIGNATURE, COLUMN, BAR, END] = [36, 24, 28, 12, 14]; // Widths
 const ROW = 17; // Between two strings
 const TOP = 30; // Room for chords, and for half a number
+const ABOVE = 12; // Room over the strings if the score is there
 const FOOT = 12;
+const GAP = 2; // Over the score. Also in style.css
 export const TINY = { wide: 40, high: 44 }; // A small picture of a chord
+const BEATS = 12; // How long the lines for beats are
 const ROW_OVER = 18; // Room for another row over the strings
 const WORDS = '15px Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif'; // Also in style.css
 const SIGNS = { n: '⊓', PM: 'P.M.' }; // Where not as they are kept
@@ -19,40 +23,46 @@ const STROKES = { D: '\uE610', U: '\uE612' }; // In the Bravura font
 /** How wide some writing is. */
 const pen = () => document.createElement('canvas').getContext('2d');
 let ruler = null;
-function widthOf(text, font) {
+export function widthOf(text, font) {
   ruler ??= pen();
   ruler.font = font;
   return ruler.measureText(text).width;
 }
 
-/** The width of every column, wider where the words under it need more room before the next one. */
-function widthsOf({ columns }, usual, worded) {
+/** The width of every column, wider where the words under it, or small pictures of chords over it, need more room before the next one. */
+function widthsOf({ columns }, usual, worded, pictured) {
   const widths = columns.map(({ bar }) => (bar ? BAR : usual));
-  if (!worded) return widths;
-  const sung = columns.flatMap(({ word }, i) => (word ? [i] : []));
-  sung.forEach((from, i) => {
-    const under = widths.slice(from, sung[i + 1] ?? columns.length);
-    const more = widthOf(columns[from].word, WORDS) + 7 - under.reduce((a, b) => a + b, 0);
+  if (pictured) spread(columns, widths, ({ chord }) => (chord ? TINY.wide + 4 : 0));
+  if (worded) spread(columns, widths, ({ word }) => (word ? widthOf(word, WORDS) + 7 : 0));
+  return widths;
+}
+
+/** Widens columns so that what begins at some of them has the room that needs(column, i) says, before the next that has any. */
+export function spread(columns, widths, needs) {
+  const wide = columns.flatMap((column, i) => (needs(column, i) ? [i] : []));
+  wide.forEach((from, i) => {
+    const under = widths.slice(from, wide[i + 1] ?? columns.length);
+    const more = needs(columns[from], from) - under.reduce((a, b) => a + b, 0);
     if (more <= 0) return;
     const notes = under.flatMap((_, k) => (columns[from + k].bar ? [] : [from + k]));
     for (const column of notes) widths[column] += more / notes.length;
   });
-  return widths;
 }
 
 /**
  * Draws a tab in lines that begin where its own do, or earlier where there is no more room. labelOf(cell, string)
  * is what to write for a note. scored is whether there is a score under it, and tabbed whether there is a tab, which
- * there is unless it is false. worded shows the syllables that columns have in word, and fingered their fingers.
- * strokes has lists of { at, sign } by column: strokes of a strum, each so far through it. column is how wide a
+ * there is unless it is false. scoreFirst puts the score over the tab, and level makes the scores of all lines equally high. worded shows the syllables that columns have in word, fingered their fingers, and counted the beats, as lines over them.
+ * strokes has lists of { at, sign } by column: strokes of a strum, each so far through it.
+ * wayOf(chord) is how to play a chord, for a small picture of that under its name, if they are wanted. column is how wide a
  * column is, and even splits a line that is too long into even parts. Returns the lines, as { from, to, box, picture,
  * x(column), y(string), edges, width }: the columns on each, its element, the picture of the strings in it, and
  * where things are in that.
  */
-export function drawTabLines(tab, { width, scored, tabbed = true, worded = false, fingered = false, strokes = null, column = COLUMN, even = false, labelOf }) {
+export function drawTabLines(tab, { width, scored, tabbed = true, worded = false, fingered = false, counted = false, scoreFirst = false, level = false, strokes = null, wayOf = null, column = COLUMN, even = false, labelOf }) {
   const lead = CLEF + (scored ? keyWidth(tab) : 0) + (tab.signature ? SIGNATURE : 0);
   const music = scored ? score(tab) : null;
-  const widths = widthsOf(tab, column, worded);
+  const widths = widthsOf(tab, column, worded, wayOf);
   const fits = (from, to) => widths.slice(from, to + 1).reduce((sum, wide) => sum + wide, lead + END) <= width;
   const lines = [];
   const fill = (from, end) => {
@@ -78,10 +88,16 @@ export function drawTabLines(tab, { width, scored, tabbed = true, worded = false
     }
   };
   tab.starts.forEach((start, i) => fill(start, (tab.starts[i + 1] ?? tab.columns.length) - 1));
-  const rows = { strokes: strokes ? ROW_OVER : 0, fingers: fingered && tabbed && tab.columns.some(({ above }) => above?.length) ? ROW_OVER : 0 };
-  return lines.map((line, i) => drawLine(tab, line, {
-    lead, music, labelOf, widths, tabbed, worded, strokes, rows, signature: i === 0 ? tab.signature : '', final: i === lines.length - 1,
+  const beats = counted && tab.signature ? beatMarks(tab) : null;
+  const rows = { beats: beats ? BEATS : 0, tiny: wayOf && tab.columns.some(({ chord }) => chord) ? TINY.high : 0, strokes: strokes ? ROW_OVER : 0, fingers: fingered && tabbed && tab.columns.some(({ above }) => above?.length) ? ROW_OVER : 0 };
+  const draw = (extent) => lines.map((line, i) => drawLine(tab, line, {
+    lead, music, labelOf, widths, tabbed, scoreFirst, worded, strokes, beats, wayOf, rows, extent, signature: i === 0 ? tab.signature : '', final: i === lines.length - 1,
   }));
+  const drawn = draw(null);
+  if (!level || !music || lines.length < 2) return drawn;
+  // As far up and down as any of the scores goes
+  const boxes = drawn.map(({ box }) => box.querySelector('.score').viewBox.baseVal);
+  return draw({ highest: Math.min(...boxes.map(({ y }) => y)), lowest: Math.max(...boxes.map(({ y, height }) => y + height)) });
 }
 
 /** A small picture of a way to play a chord: only the strings, the frets and where they are pressed. */
@@ -104,7 +120,7 @@ export function drawTiny({ frets, first }, left, top) {
   return svg('g', { class: 'tiny' }, ...parts);
 }
 
-function drawLine(tab, { from, to }, { lead, music, labelOf, widths, tabbed, worded, strokes, rows, signature, final }) {
+function drawLine(tab, { from, to }, { lead, music, labelOf, widths, tabbed, scoreFirst, worded, strokes, beats, wayOf, rows, extent, signature, final }) {
   const columns = tab.columns.slice(from, to + 1);
   const strings = tab.columns.find(({ cells }) => cells).cells.length;
   const edges = [lead];
@@ -113,10 +129,13 @@ function drawLine(tab, { from, to }, { lead, music, labelOf, widths, tabbed, wor
   const width = edges.at(-1) + (closed ? 0 : END);
   // A note stays at the start of a column that is wide for its word
   const middle = (column) => edges[column - from] + (tab.columns[column].bar ? BAR : Math.min(widths[column], COLUMN)) / 2;
-  const top = TOP + rows.strokes + rows.fingers;
+  const over = TOP + rows.tiny + rows.strokes + rows.fingers + rows.beats;
+  const apart = Boolean(tabbed && music && scoreFirst); // What goes over the notes is then over the score
+  const top = apart ? ABOVE : over;
   const y = (string) => top + string * ROW;
   const foot = y(strings - 1);
   const parts = [];
+  const heads = apart ? [] : parts;
   if (tabbed) {
     parts.push(...Array.from({ length: strings }, (_, string) => svg('path', { d: `M0 ${y(string) + 0.5}H${width}` })));
     parts.push(svg('path', { d: `M0.5 ${top}V${foot + 1}` }));
@@ -148,12 +167,15 @@ function drawLine(tab, { from, to }, { lead, music, labelOf, widths, tabbed, wor
       return;
     }
     if (chord) {
-      parts.push(svg('text', { class: 'chord-name', x: x - 5, y: 9 }, chord));
+      heads.push(svg('text', { class: 'chord-name', x: x - 5, y: 9 }, chord));
+      const way = rows.tiny ? wayOf(chord) : null;
+      if (way) heads.push(drawTiny(way, x - 13, 18));
       // Easier to point at than the letters are
-      parts.push(svg('rect', { class: 'chord-place', 'data-column': from + i, x: x - 9, y: -4, width: Math.max(24, chord.length * 9 + 8), height: 22 }));
+      heads.push(svg('rect', { class: 'chord-place', 'data-column': from + i, x: x - 9, y: -4, width: Math.max(way ? TINY.wide : 24, chord.length * 9 + 8), height: way ? 22 + TINY.high : 22 }));
     }
-    for (const { at, sign } of strokes?.get(from + i) ?? []) parts.push(svg('text', { class: 'stroked', x: x + at * widths[from + i], y: 35 }, STROKES[sign]));
-    if (rows.fingers && above.length) parts.push(svg('text', { class: 'plucked', x, y: top - 17 }, above.every((sign) => FINGERS.includes(sign)) ? above.join('') : above.map((sign) => SIGNS[sign] ?? sign).join(' ')));
+    for (const { at, sign } of strokes?.get(from + i) ?? []) heads.push(svg('text', { class: 'stroked', x: x + at * widths[from + i], y: 35 + rows.tiny }, STROKES[sign]));
+    for (const { beat, at } of beats?.[from + i] ?? []) heads.push(svg('path', { class: beat === 1 ? 'beat first' : 'beat', d: `M${x + at * widths[from + i]} ${over - 9 - BEATS}v${BEATS}` }));
+    if (rows.fingers && above.length) heads.push(svg('text', { class: 'plucked', x, y: over - 17 - rows.beats }, above.every((sign) => FINGERS.includes(sign)) ? above.join('') : above.map((sign) => SIGNS[sign] ?? sign).join(' ')));
     if (worded && word) sung.push(svg('text', { class: 'sung', x: x - 5, y: 13 }, word));
     if (tabbed) {
       cells.forEach((cell, string) => {
@@ -165,13 +187,34 @@ function drawLine(tab, { from, to }, { lead, music, labelOf, widths, tabbed, wor
     }
   });
   if (!closed) barAt(width - (final ? 0 : 0.5), final);
-  const high = tabbed ? foot + FOOT : 20 + rows.strokes;
+  const high = tabbed ? foot + FOOT : 20 + rows.tiny + rows.strokes + rows.beats;
   const picture = svg('svg', { class: 'chord-tab', width, height: high, viewBox: `0 0 ${width} ${high}`, 'aria-hidden': 'true' }, ...parts);
   const box = Object.assign(document.createElement('div'), { className: 'picture-line' });
-  box.append(picture);
-  if (music) box.append(drawScore(tab, music, { from, to }, { x: middle, edge: (column) => edges[column - from], bars, width, signature }));
+  if (!apart) box.append(picture);
+  if (music) {
+    const staff = drawScore(tab, music, { from, to }, { x: middle, edge: (column) => edges[column - from], bars, width, signature, extent });
+    if (apart) box.append(svg('svg', { class: 'chord-tab', width, height: over - 8, viewBox: `0 0 ${width} ${over - 8}`, 'aria-hidden': 'true' }, ...heads), staff, picture);
+    else box.append(staff);
+    if (tabbed) {
+      const { y: highest, height } = staff.viewBox.baseVal;
+      const staffTop = apart ? -GAP - height - highest : high + GAP - highest;
+      picture.append(...joinStaves(apart ? [staffTop, staffTop + 4 * SPACE, top, foot] : [top, foot, staffTop, staffTop + 4 * SPACE], bars, width));
+    }
+  }
   if (sung.length) box.append(svg('svg', { class: 'chord-tab words', width, height: 20, viewBox: `0 0 ${width} 20` }, ...sung));
   return { from, to, box, picture, x: middle, y, width, edges };
+}
+
+/** Joins two staves, from the top and bottom of each: every barline goes on from one to the other, and a bracket is on the left. */
+function joinStaves([top, from, to, bottom], bars, width) {
+  const line = (x, wide = 1) => svg('rect', { class: 'joined', x, y: from, width: wide, height: to - from });
+  const between = bars.flatMap(({ x, bar }) => {
+    if (bar === '|]') return [line(x - 1), line(width - 3, 3)];
+    return bar === '||' ? [line(x - 3.5), line(x - 0.5)] : [line(x - 0.5)];
+  });
+  return [line(0), ...between,
+    svg('rect', { class: 'joined', x: -8, y: top - 5, width: 4, height: bottom - top + 10 }),
+    svg('text', { class: 'joined', x: -8, y: top - 5 }, '\uE003'), svg('text', { class: 'joined', x: -8, y: bottom + 5 }, '\uE004')];
 }
 
 /** The place in a line nearest to a point on the screen, as { column, string }. */

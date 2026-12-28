@@ -44,6 +44,7 @@ export class Transport {
   #fromChosen = false; // Until it is, it follows the speed
   #at = { index: 0, column: null, bpm: 0 }; // The step heard last, and the speed it was at
   #steps = []; // Of this time through
+  #length = 0; // In beats, for while it is not playing
   #bpm = 100;
   #showBpm;
   #showRise = {};
@@ -55,11 +56,9 @@ export class Transport {
    * the pause before starting, { count, unit }; and
    * to be told of things, onStep(column, { index, steps, bpm }), with null once stopped;
    * onBpm(bpm), when it is changed here; onRange(), when range
-   * is; and onProblem(message). row puts it all in one row, with its settings in a box that drops down, beside has
-   * what is to go after the speed there. stage is something to go in the middle under that row, which opens the settings too
-   * when it is clicked.
+   * is; and onProblem(message). row puts it all in one row, with its settings in a box that drops down.
    */
-  constructor(container, id, player, source, { row = false, beside = [], stage = null } = {}) {
+  constructor(container, id, player, source, { row = false } = {}) {
     this.#source = source;
     const clicker = new Clicker(player.context, player.output);
     this.#player = new TabPlayer(player, clicker, {
@@ -140,7 +139,7 @@ export class Transport {
     })]));
     for (const part of ['from', 'by', 'to']) this.#setRise(part, this.#rise[part]);
     this.#parts.unit.addEventListener('change', () => { this.#rise.percent = this.#parts.unit.value === 'percent'; });
-    if (row) this.#putInRow(container, id, beside, stage);
+    if (row) this.#putInRow(container, id);
     this.#show();
   }
 
@@ -190,6 +189,12 @@ export class Transport {
   /** Plays, or pauses, in the direction used last. */
   toggle() {
     this.#press(this.#backwards);
+  }
+
+  /** To be called when what there is to play has changed, to show how long it takes. */
+  measure() {
+    this.#length = this.#source.steps(false).reduce((sum, { beats }) => sum + beats, 0);
+    this.#showPosition();
   }
 
   /** To be called when the steps have changed. It goes on from the same moment, whether it is playing or paused. */
@@ -290,7 +295,7 @@ export class Transport {
 
   // ---------- Display ----------
 
-  #putInRow(container, id, beside, stage) {
+  #putInRow(container, id) {
     container.classList.add('in-row');
     const options = Object.assign(document.createElement('div'), { id: `${id}-options`, className: 'drop player-options', popover: 'auto' });
     const close = Object.assign(document.createElement('button'), { type: 'button', className: 'close-options', title: 'Close', innerHTML: CLOSE });
@@ -302,32 +307,14 @@ export class Transport {
     const gear = Object.assign(document.createElement('button'), { type: 'button', title: 'Player Settings', innerHTML: GEAR });
     gear.setAttribute('aria-label', gear.title);
     gear.setAttribute('popovertarget', options.id);
-    container.querySelector('.track').remove();
     const keys = container.querySelector('.keys');
     keys.querySelector('.speed').before(gear);
-    keys.append(...beside);
-    if (stage) {
-      this.#openWith(stage, options, gear);
-      const row = Object.assign(document.createElement('div'), { className: 'row-stage' });
-      row.append(stage);
-      container.append(row);
-    }
+    // How far it is, with a bar between that and the end
+    const screen = container.querySelector('.screen');
+    this.#parts.total = document.createElement('span');
+    this.#parts.speed.before(container.querySelector('.track'), this.#parts.total);
+    keys.append(screen);
     container.append(options);
-  }
-
-  /** Makes something that is not a button open the settings beside place, and close them again. */
-  #openWith(stage, options, place) {
-    stage.tabIndex = 0;
-    stage.title = 'Player Settings';
-    stage.setAttribute('role', 'button');
-    let wasOpen = false; // The press has closed them by the time it is a click
-    stage.addEventListener('pointerdown', () => { wasOpen = options.matches(':popover-open'); }, { capture: true });
-    stage.addEventListener('click', () => { if (!wasOpen) options.showPopover({ source: place }); });
-    stage.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      options.togglePopover({ source: place });
-    });
   }
 
   #show() {
@@ -354,11 +341,13 @@ export class Transport {
   #showPosition() {
     const bpm = this.#at.bpm || (this.#rising ? this.#rise.from : this.#bpm);
     const beatsIn = (steps) => steps.reduce((sum, { beats }) => sum + beats, 0);
-    const total = beatsIn(this.#steps);
+    const total = this.#steps.length ? beatsIn(this.#steps) : this.#length;
     const done = beatsIn(this.#steps.slice(0, this.#at.index));
-    this.#parts.time.textContent = `${clock((done * 60) / bpm)} / ${clock(Math.ceil((total * 60) / bpm))}`;
+    const [now, end] = [clock((done * 60) / bpm), clock(Math.ceil((total * 60) / bpm))];
+    if (this.#parts.total) this.#parts.total.textContent = end;
+    this.#parts.time.textContent = this.#parts.total ? now : `${now} / ${end}`;
     this.#parts.speed.textContent = `${bpm} BPM`;
     this.#metronome.bpm = bpm;
-    if (this.#parts.progress.isConnected) this.#parts.progress.style.width = `${total ? (beatsIn(this.#steps.slice(0, this.#at.index + 1)) / total) * 100 : 0}%`;
+    this.#parts.progress.style.width = `${this.#steps.length && total ? (beatsIn(this.#steps.slice(0, this.#at.index + 1)) / total) * 100 : 0}%`;
   }
 }

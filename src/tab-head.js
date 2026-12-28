@@ -39,7 +39,12 @@ export function makeHead(before, items) {
     element.addEventListener('click', () => openHeadMenu(element, id, title));
     return element;
   };
-  if (before.length) head.append(...before.map((textContent) => Object.assign(document.createElement('span'), { textContent })), Object.assign(document.createElement('i'), { className: 'line-end' }));
-  head.append(...items.map(item));
+  const row = (elements) => {
+    const box = document.createElement('div');
+    box.append(...elements);
+    return box;
+  };
+  if (before.length) head.append(row(before.map((textContent) => Object.assign(document.createElement('span'), { textContent }))));
+  head.append(row(items.map(item)));
   return head;
 }

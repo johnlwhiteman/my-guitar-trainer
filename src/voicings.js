@@ -11,9 +11,10 @@ const MOST = 14; // Ways to show
  * The ways to play a chord, going up the fretboard and also up in sound. Each is
  * { frets, fingers, barres, first, midis }. frets and fingers have one for each string, from
  * string 1: null for a string that is not played, and 0 for an open one. barres are
- * { finger, fret, from, to }, in strings. first is the lowest fret pressed, or 0.
+ * { finger, fret, from, to }, in strings. first is the lowest fret pressed, or 0. With fits, only ways that it is
+ * true of, and with anyBass, those with any of its notes as the lowest.
  */
-export function findVoicings(chord, { strings, frets: last }) {
+export function findVoicings(chord, { strings, frets: last, fits = () => true, anyBass = false }) {
   const count = strings.length;
   const open = strings.map(({ midi }) => midi);
   const step = (string, fret) => (((open[string] + fret - chord.tonic) % 12) + 12) % 12;
@@ -60,12 +61,12 @@ export function findVoicings(chord, { strings, frets: last }) {
     if (inside > (isPower ? 0 : 1)) return;
     const steps = played.map((string) => step(string, frets[string]));
     const lowest = played.reduce((a, b) => (open[b] + frets[b] < open[a] + frets[a] ? b : a));
-    if (lowBass && !rootless && steps[played.indexOf(lowest)] !== bass) return;
+    if (lowBass && !rootless && !anyBass && steps[played.indexOf(lowest)] !== bass) return;
     if (!needed.every((wanted) => steps.includes(wanted))) return;
     if (isPower && lowBass && (played.length !== 3 || high < count - 5)) return;
     if (frets.includes(0) && Math.max(...frets) > OPEN_LAST) return;
     const hand = findFingers(frets);
-    if (!hand) return;
+    if (!hand || !fits({ frets, barres: hand.barres })) return;
 
     const times = (wanted) => steps.filter((s) => s === wanted).length;
     const third = chord.steps.find((s) => s === 3 || s === 4);
