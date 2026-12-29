@@ -172,3 +172,20 @@ export const SAMPLES = {
     { file: 'reed/88.flac', midi: 87.995, loop: [1, 3.599796] },
   ],
 };
+
+/**
+ * A pick going over strings that a hand lies on, which is what is heard of a muted strum. clips has where each recording is in the file, down and up: start and
+ * length, in seconds.
+ */
+export const SCRATCHES = {
+  acoustic: {
+    file: 'scratch/acoustic.flac',
+    down: [[0.0, 0.24], [0.29, 0.24], [0.58, 0.24], [0.87, 0.24], [1.16, 0.24]],
+    up: [[1.45, 0.24], [1.74, 0.24], [2.03, 0.24], [2.32, 0.24], [2.61, 0.24]],
+  },
+  electric: {
+    file: 'scratch/electric.flac',
+    down: [[0.0, 0.24], [0.29, 0.24], [0.58, 0.24], [0.87, 0.24], [1.16, 0.24]],
+    up: [[1.45, 0.24], [1.74, 0.24], [2.03, 0.24], [2.32, 0.24], [2.61, 0.24]],
+  },
+};

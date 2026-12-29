@@ -35,12 +35,17 @@ export function drawShape(chord, { frets, fingers, barres, first, midis }, leftH
     }
     const step = (((midis[string] - chord.tonic) % 12) + 12) % 12;
     const root = step === 0 ? ' root' : '';
-    if (fret === 0) add('circle', { class: `open${root}`, cx: at, cy: TOP - 13.5, r: 5 });
+    if (fret === 0) add('circle', { class: `open${root}`, cx: at, cy: TOP - 13.5, r: 5, 'data-string': string });
     else {
-      add('circle', { class: `dot${root}`, cx: at, cy: y(fret), r: 9 });
-      add('text', { class: 'finger-number', x: at, y: y(fret) + 0.5 }, fingers[string] || '');
+      add('circle', { class: `dot${root}`, cx: at, cy: y(fret), r: 9, 'data-string': string });
+      add('text', { class: 'finger-number', x: at, y: y(fret) + 0.5, 'data-string': string }, fingers[string] || '');
     }
-    add('text', { class: `note-name${root}`, x: at, y: foot + 13 }, chord.notes.get(step));
+    add('text', { class: `note-name${root}`, x: at, y: foot + 13, 'data-string': string }, chord.notes.get(step));
   });
   return svg('svg', { class: 'shape', viewBox: `0 0 ${width} ${foot + 24}`, 'aria-hidden': 'true' }, ...parts);
+}
+
+/** Lights up the notes of a picture of a chord on some strings, as they are played, or none. */
+export function lightUp(shape, strings) {
+  for (const part of shape.querySelectorAll('[data-string]')) part.classList.toggle('sounding', strings.includes(Number(part.dataset.string)));
 }

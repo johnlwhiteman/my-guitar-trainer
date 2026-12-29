@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ROOTS, findChords } from '../src/chords.js';
+import { ROOTS, chordsIn, findChords } from '../src/chords.js';
 import { findInstrument, setUp } from '../src/instruments.js';
-import { findVoicings } from '../src/voicings.js';
+import { findTriads, findVoicings } from '../src/voicings.js';
 
 const guitar = setUp(findInstrument('guitar'));
 const written = (list) => [...list].reverse().map((n) => n ?? 'x').join(' ');
@@ -67,4 +67,16 @@ test('the notes of a chord have the right names', () => {
   assert.equal(notes('Cdim7'), 'C E♭ G♭ B♭♭');
   assert.equal(notes('E7#9'), 'E G♯ B D F♯♯');
   assert.equal(notes('Am/G'), 'A C E G');
+});
+
+test('triads have three notes, each once, in every inversion', () => {
+  const guitar = setUp(findInstrument('guitar'), 'standard');
+  for (const chord of chordsIn('triads')) {
+    const ways = findTriads(chord, guitar);
+    assert.ok(ways.length >= 10, chord.name);
+    for (const { frets, midis } of ways) {
+      assert.equal(frets.filter((fret) => fret !== null).length, 3);
+      assert.equal(new Set(midis.filter((midi) => midi !== null).map((midi) => midi % 12)).size, 3);
+    }
+  }
 });

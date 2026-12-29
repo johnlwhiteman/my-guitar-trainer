@@ -84,7 +84,7 @@ export const KINDS = [
 export const CATEGORIES = [
   { id: 'all', name: 'All Chords' },
   { id: 'basic', name: 'Major and Minor', kinds: ['', 'm'] },
-  { id: 'triads', name: 'Triads', kinds: ['', 'm', 'dim', 'aug', '♭5'] },
+  { id: 'triads', name: 'Triads', kinds: ['', 'm', 'dim', 'aug', '♭5'], three: true }, // Played with only their three notes
   { id: 'power', name: 'Power Chords', kinds: ['5'] },
   { id: 'sixths', name: 'Sixths', kinds: ['6', 'm6', '6/9', 'm6/9'] },
   { id: 'sevenths', name: 'Sevenths', kinds: ['7', 'maj7', 'm7', 'm(maj7)', 'dim7', 'm7♭5', 'aug7', 'maj7♯5', '7♭5', 'maj7♭5'] },

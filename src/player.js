@@ -1,7 +1,8 @@
 import { midiToFrequency } from './notes.js';
 import { resolveDevice } from './devices.js';
+import { loudnessOf } from './input-level.js';
 import { nearestSamples, renderFork, renderHeld, renderStruck } from './render.js';
-import { SAMPLES } from './samples/index.js';
+import { SAMPLES, SCRATCHES } from './samples/index.js';
 
 // Low enough for several strings at once; see makeMixer
 const TONE_LEVEL = 0.22;
@@ -18,6 +19,7 @@ const CHORD_STRUM = 0.011; // From one string to the next, for a whole chord by 
 const CHORD_LEVEL = 0.8;
 const vary = (by) => (Math.random() * 2 - 1) * by;
 const BEND = 200; // A whole step
+const SCRATCH = { level: 0.5, early: 0.006 }; // How loud a muted strum is, and how long before the beat the pick meets the first string
 const VIBRATO = 28;
 const VIBRATO_HZ = 5.5;
 const TRILL = 0.07; // Each of its notes
@@ -34,6 +36,7 @@ const OVERTONES = [0, 1, 0.7, 0.5, 0.35, 0.25, 0.15, 0.1, 0.06];
 export class Player {
   #context = new AudioContext();
   #analyser = new AnalyserNode(this.#context, { fftSize: 2048 });
+  #volume = new GainNode(this.#context);
   #mixer = this.#makeMixer();
   #wave = this.#context.createPeriodicWave(new Float32Array(OVERTONES.length), new Float32Array(OVERTONES));
   #loading = new Map(); // Recordings asked for: file name to a promise
@@ -41,21 +44,32 @@ export class Player {
   #notes = new Map(); // Finished notes, by recording and pitch
   #room = null; // An echo for chords, made when first needed
   #lastTake = new Map(); // The recording last used for each note
+  #scratches = new Map(); // Those of muted strums, by what they are from, each a promise of a buffer, and then the buffer
   #voices = new Map(); // What is sounding, by string: { source, gain, held }
   #repeat = null; // Timer for the next repeat
   #run = 0; // Goes up on every play and stop, so a slow load can tell it is late
 
   constructor() {
-    this.#analyser.connect(this.#context.destination);
+    this.#volume.connect(this.#analyser).connect(this.#context.destination);
   }
 
   get context() {
     return this.#context;
   }
 
-  /** Everything the app plays passes through here, for level meters to watch. */
+  /** Where everything that the app plays goes. */
   get output() {
+    return this.#volume;
+  }
+
+  /** What of it can be heard, for level meters to watch. */
+  get heard() {
     return this.#analyser;
+  }
+
+  /** How loud everything is, 100 being as it is made. */
+  set level(percent) {
+    this.#volume.gain.setTargetAtTime(loudnessOf(percent), this.#context.currentTime, 0.01);
   }
 
   /** Resolves to the output device in use. */
@@ -67,7 +81,7 @@ export class Player {
 
   /** Loads a sound's recordings ahead of time, so notes start at once. */
   async prepare(sound) {
-    await Promise.all((SAMPLES[sound.samples] ?? []).map((s) => this.#record(s.file)));
+    await Promise.all([...(SAMPLES[sound.samples] ?? []).map((s) => this.#record(s.file)), ...(sound.scratch ? [this.#loadScratch(sound.scratch.from)] : [])]);
   }
 
   /** Plays a note until stopped: held, or struck again and again. */
@@ -100,6 +114,18 @@ export class Player {
    * been prepared, and not be one that is held.
    */
   strike(note, seconds, sound, at) {
+    if (note.clip) {
+      this.#speak(note, at);
+      return;
+    }
+    if (note.scratch) {
+      this.#scratch(note, sound, at);
+      return;
+    }
+    if (note.hand) {
+      this.#start(note.string, note.midi, sound, Math.max(this.#context.currentTime, at + note.hand.wait), note, seconds);
+      return;
+    }
     const start = at + note.delay * STRUM;
     this.#start(note.string, note.midi, sound, start, note, Math.max(0.03, seconds - note.delay * STRUM));
   }
@@ -130,6 +156,63 @@ export class Player {
     this.#room ??= this.#makeRoom();
     const how = { level: CHORD_LEVEL * (1 - 0.18 * across) * (1 + vary(0.1)), cents: vary(3), pan: (across - 0.5) * 0.2 + vary(0.03), room: this.#room, made, dull: Math.min(6, fret * 0.3) };
     this.#start(string, midi, sound, at, how, seconds * (1 - Math.min(24, fret) / 50));
+  }
+
+  /** Books something that is said: note.clip is { buffer, from, length, early }, in seconds. It is over whatever else sounds, but for what was said before. */
+  #speak({ string, clip: { buffer, from, length, early } }, due) {
+    const at = Math.max(this.#context.currentTime, due - early);
+    const before = this.#voices.get(string);
+    if (before) this.#end(before, at, START / 3);
+    const source = new AudioBufferSourceNode(this.#context, { buffer });
+    const gain = new GainNode(this.#context, { gain: 1 });
+    source.connect(gain).connect(this.#mixer);
+    source.start(at, from, length);
+    const voice = { source, gain, held: false };
+    this.#voices.set(string, voice);
+    source.addEventListener('ended', () => {
+      gain.disconnect();
+      if (this.#voices.get(string) === voice) this.#voices.delete(string);
+    });
+  }
+
+  #loadScratch(from) {
+    if (!this.#scratches.has(from)) {
+      const loading = fetch(new URL(`samples/${SCRATCHES[from].file}`, import.meta.url))
+        .then((response) => response.arrayBuffer())
+        .then((data) => this.#context.decodeAudioData(data))
+        .then((buffer) => { this.#scratches.set(from, buffer); });
+      loading.catch(() => this.#scratches.delete(from));
+      this.#scratches.set(from, loading);
+    }
+    return this.#scratches.get(from);
+  }
+
+  /** Books a muted strum: note.scratch is { way, bright }, way being down or up, and bright how much brighter it is than usual, in decibels. */
+  #scratch({ string, level, scratch: { way, bright } }, sound, due) {
+    const { from, rate } = sound.scratch ?? { from: 'acoustic', rate: 1 };
+    const buffer = this.#scratches.get(from);
+    if (!(buffer instanceof AudioBuffer)) return; // Another sound has been chosen, and it is not there yet
+    this.#room ??= this.#makeRoom();
+    const at = Math.max(this.#context.currentTime, due - SCRATCH.early + vary(0.003));
+    const before = this.#voices.get(string);
+    if (before) this.#end(before, at, START / 4);
+    const takes = SCRATCHES[from][way];
+    const last = this.#lastTake.get(`scratch ${way}`);
+    const choices = takes.filter((take) => take !== last);
+    const take = choices[Math.floor(Math.random() * choices.length)];
+    this.#lastTake.set(`scratch ${way}`, take);
+    const source = new AudioBufferSourceNode(this.#context, { buffer, playbackRate: rate * (1 + vary(0.04)) });
+    const colour = new BiquadFilterNode(this.#context, { type: 'highshelf', frequency: 2500, gain: bright + vary(1.5) });
+    const gain = new GainNode(this.#context, { gain: SCRATCH.level * level });
+    source.connect(colour).connect(gain).connect(this.#mixer);
+    gain.connect(this.#room);
+    source.start(at, ...take);
+    const voice = { source, gain, held: false };
+    this.#voices.set(string, voice);
+    source.addEventListener('ended', () => {
+      gain.disconnect();
+      if (this.#voices.get(string) === voice) this.#voices.delete(string);
+    });
   }
 
   /** Silences everything. */
@@ -193,6 +276,7 @@ export class Player {
     });
     const gain = new GainNode(this.#context, { gain: STRUCK_LEVEL * (0.86 + 0.14 * force) });
     source.connect(colour).connect(gain);
+    if (how?.hand) return this.#brush({ source, colour, gain }, how, at, seconds);
     if (how?.room) {
       source.detune.value = how.cents;
       const place = new StereoPannerNode(this.#context, { pan: how.pan });
@@ -206,6 +290,40 @@ export class Player {
     gain.connect(this.#mixer);
     if (how) this.#shape({ source, colour, gain }, how, seconds, at);
     source.start(at, how?.legato ? PICK : 0);
+    return { source, gain, held: false };
+  }
+
+  /**
+   * One string of a strum. how.hand is { bright, cents, pan, skip, mute, palm }: how much brighter it is than usual, in decibels, how far off its pitch
+   * and to which side, how much of the very start of it is left out, as a pick that brushes by has less of a click, and whether the
+   * strings are laid off, or the palm is on them.
+   */
+  #brush({ source, colour, gain }, { hand, level }, at, seconds) {
+    this.#room ??= this.#makeRoom();
+    const loudness = STRUCK_LEVEL * level;
+    const place = new StereoPannerNode(this.#context, { pan: hand.pan });
+    colour.gain.value += hand.bright;
+    source.detune.value = hand.cents;
+    gain.gain.value = 0;
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(loudness, at + 0.0015);
+    if (hand.mute) { // Only the pick on the string is heard, with next to no note
+      const thin = new BiquadFilterNode(this.#context, { type: 'highpass', frequency: 320 });
+      gain.disconnect();
+      gain.connect(thin).connect(place);
+      gain.gain.setTargetAtTime(0, at + 0.006, 0.011);
+    } else {
+      if (hand.palm) {
+        const dull = new BiquadFilterNode(this.#context, { type: 'lowpass', frequency: 1100, Q: 0.6 });
+        gain.connect(dull).connect(place);
+        gain.gain.setTargetAtTime(0, at + 0.02, 0.09);
+      } else gain.connect(place);
+      if (Number.isFinite(seconds)) gain.gain.setTargetAtTime(0, at + Math.max(0.02, seconds), 0.022); // The hand comes down on them
+    }
+    place.connect(this.#mixer);
+    place.connect(this.#room);
+    source.start(at, hand.skip);
+    if (hand.mute) source.stop(at + 0.15);
     return { source, gain, held: false };
   }
 
@@ -306,7 +424,7 @@ export class Player {
       return Math.sign(x) * soften(Math.abs(x));
     });
     const mixer = new GainNode(this.#context, { gain: 1 / RANGE });
-    mixer.connect(new WaveShaperNode(this.#context, { curve, oversample: '4x' })).connect(this.#analyser);
+    mixer.connect(new WaveShaperNode(this.#context, { curve, oversample: '4x' })).connect(this.#volume);
     return mixer;
   }
 

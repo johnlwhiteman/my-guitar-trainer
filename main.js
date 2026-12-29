@@ -18,11 +18,12 @@ const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
 // Before version 2, the default skin and metronome were saved as if they had been
 // chosen, so those are passed over in favour of the new defaults.
-const SETTINGS_VERSION = 2;
+// Before version 3, notes could have been chosen for the strings of a tab without a way to see where, so it goes back to numbers.
+const SETTINGS_VERSION = 3;
 
 // Fills in anything missing or damaged.
 function cleanSettings(value) {
-  const { input, output, instrument, tunings, materials, frets, capo, reversed, leftHanded, skin, sound, metronome, tab, tabs, tabNames, tabTools, playerMetronome, chordEditor, transcriber, earLevel, earTrack, playerWait, songBook, scales, zooms, score, beats, tabInfo, tabPictures, tabLyrics, tabStrings, tabFormat, labels, tabSize, tabFont, tabFontName, version } = value ?? {};
+  const { input, output, inputLevel, outputLevel, instrument, tunings, materials, frets, capo, reversed, leftHanded, skin, sound, metronome, tab, tabs, tabNames, tabTools, playerMetronome, chordEditor, transcriber, earLevel, earTrack, playerWait, songBook, scales, strumming, zooms, score, beats, tabInfo, tabPictures, tabLyrics, tabPima, picking, strumLessons, tabStrings, tabFormat, labels, tabSize, tabFont, tabFontName, version } = value ?? {};
   return {
     version: SETTINGS_VERSION,
     // A device is stored as { id, label }, or null for the system default
@@ -44,13 +45,16 @@ function cleanSettings(value) {
     tabInfo: tabInfo !== false,
     tabPictures: tabPictures !== false, // Small ones of the chords, over them
     tabLyrics: tabLyrics !== false,
+    tabPima: tabPima !== false, // The fingers of the picking hand
     tabStrings: tabStrings !== false, // The tab itself. Without it there is only the score
     tabFormat: tabFormat === 'text' ? 'text' : 'tab',
-    labels: ['notes', 'both'].includes(labels) ? labels : 'frets',
+    labels: version >= 3 && ['notes', 'both'].includes(labels) ? labels : 'frets',
     tabSize: Number.isInteger(tabSize) && tabSize >= 50 && tabSize <= 200 ? tabSize : 100,
     tabFont: Number.isInteger(tabFont) && tabFont >= 8 && tabFont <= 24 ? tabFont : 14,
     tabFontName: typeof tabFontName === 'string' ? tabFontName : 'Roboto',
-    skin: typeof skin === 'string' && version >= 2 ? skin : 'maple',
+    skin: typeof skin !== 'string' || !(version >= 2) ? 'maple' : skin === 'plain' ? 'black-and-white' : skin, // Which there once was
+    inputLevel: Number.isFinite(inputLevel) && inputLevel >= 0 && inputLevel <= 200 ? inputLevel : 100,
+    outputLevel: Number.isFinite(outputLevel) && outputLevel >= 0 && outputLevel <= 100 ? outputLevel : 100,
     capo: Number.isInteger(capo) && capo >= 0 && capo <= 24 ? capo : 0,
     sound: typeof sound === 'string' ? sound : 'string',
     chordEditor: { // Has an instrument, tunings and a capo to itself, as it is for looking around
@@ -70,8 +74,10 @@ function cleanSettings(value) {
       tab: songBook?.tab !== false,
       score: songBook?.score !== false,
       lyrics: songBook?.lyrics !== false,
+      pima: songBook?.pima !== false,
       hearChords: songBook?.hearChords === true, // Strummed
       chords: songBook?.chords !== false, // Small pictures of them, under their names
+      labels: ['notes', 'both'].includes(songBook?.labels) ? songBook.labels : 'frets', // On the strings
       scoreFirst: songBook?.scoreFirst !== false, // The score over the tab
       scroll: ![false, 'off'].includes(songBook?.scroll), // While it plays. It used to have a name
     },
@@ -85,9 +91,36 @@ function cleanSettings(value) {
       capo: Number.isInteger(scales?.capo) && scales.capo >= 0 && scales.capo <= 12 ? scales.capo : 0,
       rhythm: ['1', '2', '3', '4'].includes(scales?.rhythm) ? scales.rhythm : '2',
       strings: typeof scales?.strings === 'string' ? scales.strings : 'all', // Which to practice on, such as '0-1'
-      each: [0, 2, 3, 4].includes(scales?.each) ? scales.each : 0, // Notes on each string, or 0 for any
+      each: Number.isInteger(scales?.each) && scales.each >= 0 && scales.each <= 24 ? scales.each : 0, // Notes on each string, or 0 for any
       bpm: Number.isInteger(scales?.bpm) && scales.bpm >= 30 && scales.bpm <= 250 ? scales.bpm : 80,
-      show: Object.fromEntries(['info', 'board', 'tab', 'score'].map((part) => [part, scales?.show?.[part] !== false])),
+      show: {
+        ...Object.fromEntries(['info', 'board', 'tab', 'score'].map((part) => [part, scales?.show?.[part] !== false])),
+        beats: scales?.show?.beats === true, text: scales?.show?.text === true,
+      },
+      labels: ['notes', 'both'].includes(scales?.labels) ? scales.labels : 'frets', // On the strings of the tab
+    },
+    strumming: { // For the strum editor, and practice with strumming
+      pattern: typeof strumming?.pattern === 'string' ? strumming.pattern : '',
+      notation: strumming?.notation === 'signs' ? 'signs' : 'arrows',
+      voice: typeof strumming?.voice === 'string' ? strumming.voice : '', // That says the strokes. It used to be '' for none
+      speaks: typeof strumming?.speaks === 'boolean' ? strumming.speaks : Boolean(strumming?.voice), // Whether it does
+      instrument: typeof strumming?.instrument === 'string' ? strumming.instrument : '', // To hear it on, as 'guitar:nylon', or '' for the one in use
+      and: strumming?.and === true, // Whether it also says it where there is no stroke
+      count: strumming?.count !== false, // The beats under it
+      chord: typeof strumming?.chord === 'string' ? strumming.chord : '', // To hear it on, or '' for the usual one
+    },
+    picking: { // Practice with fingerpicking
+      lesson: typeof picking?.lesson === 'string' ? picking.lesson : '',
+      path: typeof picking?.path === 'string' ? picking.path : '', // How many fingers, or '' for all lessons
+      show: {
+        ...Object.fromEntries(['chords', 'info', 'pima', 'score', 'tab'].map((part) => [part, picking?.show?.[part] !== false])),
+        beats: picking?.show?.beats === true, text: picking?.show?.text === true,
+      },
+      labels: ['notes', 'both'].includes(picking?.labels) ? picking.labels : 'frets',
+    },
+    strumLessons: { // Practice with strumming. How it is written and said is as in the strum editor
+      lesson: typeof strumLessons?.lesson === 'string' ? strumLessons.lesson : '',
+      show: { chords: strumLessons?.show?.chords !== false, info: strumLessons?.show?.info !== false },
     },
     zooms: Object.fromEntries(Object.entries(zooms ?? {}).filter(([, zoom]) => Number.isInteger(zoom) && zoom >= 50 && zoom <= 200)), // In percent, by view
     playerWait: { // Before the player starts
@@ -159,7 +192,7 @@ function saveLibrary(tabs) {
 
 const ownFile = () => path.join(app.getPath('userData'), 'custom.json');
 
-/** As { tunings, chords, songs, added, scales, progressions }, checked further in own.js. */
+/** As { tunings, chords, songs, added, scales, progressions, strums }, checked further in own.js. */
 function loadOwn() {
   if (!fs.existsSync(ownFile())) return {};
   try {
@@ -261,7 +294,7 @@ function showAbout() {
   });
 }
 
-const ZOOMED = ['tabs', 'chords', 'tunings', 'scales', 'songs', 'scale-practice']; // Views that can be made larger and smaller
+const ZOOMED = ['tabs', 'chords', 'tunings', 'scales', 'strumming', 'songs', 'scale-practice', 'fingerpicking', 'strumming-practice']; // Views that can be made larger and smaller
 
 /** The menu while one of the views is shown, or none of those in it. */
 function buildMenu(shown = 'home') {
@@ -294,6 +327,7 @@ function buildMenu(shown = 'home') {
         view('tabs', 'Tab &Editor'),
         view('chords', '&Chord Editor'),
         view('scales', '&Scale Editor'),
+        view('strumming', 'St&rum Editor'),
         view('tunings', 'T&uning Editor'),
         { type: 'separator' },
         view('tuner', '&Tuner'),
@@ -305,6 +339,8 @@ function buildMenu(shown = 'home') {
       submenu: [
         view('songs', '&Songs'),
         view('scale-practice', 'S&cales'),
+        view('fingerpicking', '&Fingerpicking'),
+        view('strumming-practice', 'St&rumming'),
         view('ear-training', '&Ear Training'),
       ],
     },
@@ -340,6 +376,13 @@ function createWindow() {
     },
   });
   win.once('ready-to-show', () => win.show());
+  // A click with the right button on anything that is typed in, such as a name
+  win.webContents.on('context-menu', (_event, { isEditable, editFlags }) => {
+    if (!isEditable) return;
+    Menu.buildFromTemplate([
+      { role: 'cut', enabled: editFlags.canCut }, { role: 'copy', enabled: editFlags.canCopy }, { role: 'paste', enabled: editFlags.canPaste },
+    ]).popup({ window: win });
+  });
   win.on('closed', () => { win = null; });
   // The page opens one window of its own, for the player. See player-window.js
   win.webContents.setWindowOpenHandler(({ url, frameName }) => {

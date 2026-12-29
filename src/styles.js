@@ -27,3 +27,6 @@ export function usualHold(name, { strings }) {
   if (OPEN[root]?.includes(kind)) return 'open';
   return BARRED.includes(kind) ? 'barre' : null;
 }
+
+/** Which of STYLES a way to play a chord goes with, by its id. */
+export const styleOf = (way) => STYLES.find(({ fits }) => fits?.(way))?.id ?? 'usual';

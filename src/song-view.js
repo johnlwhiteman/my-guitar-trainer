@@ -9,7 +9,7 @@ import { ChordSound, playButton } from './chord-sound.js';
 import { firstShape, neckOf } from './chord-ways.js';
 import { findChords, movedName } from './chords.js';
 import { findKey, keyLabel } from './key.js';
-import { makeSong, mineAt, mineRange, movedTab, textOf, versionsOf } from './my-songs.js';
+import { makeSong, mineAt, mineRange, movedTab, takeName, takeOf, versionsOf, withBar, withSettings, withTake } from './my-songs.js';
 import { say } from './notice.js';
 import { SONG_NAME, cleanName } from './own.js';
 import { showPreview } from './print-preview.js';
@@ -19,13 +19,13 @@ import { SONGS, findSong, plain, searchSongs } from './songs.js';
 import { makeStepper } from './stepper.js';
 import { findStyle } from './styles.js';
 import { strummedSteps } from './strumming.js';
-import { writeText } from './tab-as-text.js';
-import { fromText, lastFret, newNote, tabInstrument, toText } from './tab.js';
+import { drawTextLines } from './tab-as-text.js';
+import { fromText, lastFret, newNote, tabInstrument, toText, withoutFingers } from './tab.js';
 import { drawTabHead } from './tab-head.js';
 import { drawTabLines, markPlace } from './tab-picture.js';
 import { tabSteps } from './tab-steps.js';
 import { columnBeats, placeInBar } from './tab-time.js';
-import { buttonGroup, fillList, fillPicks, makeTicks, picture, setUpIcons, setUpMenu, setUpName } from './toolbar.js';
+import { buttonGroup, fillList, fillPicks, labelItems, makeTicks, picture, setUpIcons, setUpMenu, setUpName } from './toolbar.js';
 import { refretted, transposed } from './transpose.js';
 import { Transport } from './transport.js';
 
@@ -34,8 +34,7 @@ const $ = (id) => document.getElementById(id);
 const PADDING = 24; // Beside the tab, at both sides together
 const PAPER = 690; // The width of a page inside its margins
 const PRINT = 'M7 9V3H17V9M7 17H4V9H20V17H17M7 14H17V21H7Z';
-const SHOWS = { beats: 'Beats', chords: 'Chords', info: 'Info', lyrics: 'Lyrics', score: 'Score', tab: 'Tabs', text: 'Text' }; // In the menu of the song
-const TEXT = 14; // The size of letters in text format
+const SHOWS = { beats: 'Beats', chords: 'Chords', info: 'Info', lyrics: 'Lyrics', pima: 'PIMA', score: 'Score', tab: 'Tabs', text: 'Text' }; // In the menu of the song
 const MOST_NAMES = 6; // Of chords in a list
 const PLACES = [['usual', 0], ['usual', 5], ['usual', 7], ['usual', 9], ['barre', 0], ['small', 0]]; // Shapes and positions to choose from
 const CLOSE = { '(': ')', '<': '>' };
@@ -43,7 +42,6 @@ const [PUBLIC, MINE] = ['public', 'mine']; // Which songs to list
 const NARROW = 22; // Columns of the hard version, of which there are many
 const DOUBLE_MS = 800; // Between the two clicks that play a song
 const LINGER = 350; // Milliseconds that a chord stays after it is no longer pointed at, to get to it
-const FIELDS = { tuning: 'song-tuning', capo: 'song-capo', transpose: 'song-transpose', key: 'song-key', bpm: 'song-bpm' }; // For what is over the song
 const FASTER = 5; // Beats a minute, for each press
 
 export class SongView {
@@ -125,6 +123,7 @@ export class SongView {
       enter: inTurn(async () => { if (!this.#saved && !this.#song.mine && this.#typedName && this.#typedName !== this.#song.name) await this.#save(); }),
     });
 
+    $('song-take').addEventListener('change', () => this.#rewrite({ take: Number($('song-take').value) }));
     $('song-position').append(new Option('Open', 0), ...Array.from({ length: LAST_POSITION }, (_, i) => new Option(`Fret ${i + 1}`, i + 1)));
     $('song-tuning').addEventListener('change', () => this.#rewrite({ tuning: $('song-tuning').value, shapes: {} })); // Those are for the old one
     $('song-position').addEventListener('change', () => this.#rewrite({ position: Number($('song-position').value) }));
@@ -151,6 +150,12 @@ export class SongView {
           this.#makeRoom();
         },
       }],
+    }, {
+      title: 'On the Strings',
+      items: labelItems('song-labels', () => store.showing().labels, (labels) => {
+        store.choose({ labels });
+        this.#draw();
+      }),
     }]);
 
     $('song-kind').append(new Option('All Songs', ''), new Option('Public Domain', PUBLIC), new Option('My Songs', MINE));
@@ -210,7 +215,7 @@ export class SongView {
   // ---------- Songs ----------
 
   /** Takes up a song, or one of the user's own that was made from it. version is the one to show, if it has that. */
-  #take(song, saved = null, { version = this.#store.showing().version } = {}) {
+  #take(song, saved = null, { version, take = 0 } = {}) {
     this.#transport.stop();
     this.#song = song;
     this.#saved = saved;
@@ -222,20 +227,28 @@ export class SongView {
       this.#tab = this.#read(tab);
     } else {
       const has = versionsOf(song);
-      const { id } = has.find((one) => one.id === version) ?? has[0];
-      const { tuning = 'standard', capo = 0 } = song.mine?.[id] ?? {}; // One that was added starts as it was written
-      this.#choice = { version: id, position: 0, transpose: 0, tuning, capo, style: 'usual', shapes: {} };
+      const last = this.#store.showing().version;
+      // One without any tabs yet is in the version that it was begun in
+      const id = (song.mine && version) || (has.find((one) => one.id === (version ?? last)) ?? has[0])?.id || song.added.version;
+      const { tuning = 'standard', capo = 0 } = song.mine ? takeOf(song, { version: id, take }).tab : {}; // One that was added starts as it was written
+      this.#choice = { version: id, ...(song.mine ? { take: song.mine[id][take] ? take : 0 } : {}), position: 0, transpose: 0, tuning, capo, style: 'usual', shapes: {} };
       this.#tab = this.#arranged;
     }
     this.#edited = saved !== null && this.#notes(this.#tab) !== this.#notes(this.#arranged);
     this.#kept = this.#now;
     this.#transport.signature = this.#tab.signature;
     this.#transport.bpm = this.#tab.bpm;
-    $('song-versions').replaceChildren(...versionsOf(song).map(({ id, name }) => {
+    $('song-versions').replaceChildren(...VERSIONS.map(({ id, name }) => {
       const button = Object.assign(document.createElement('button'), { type: 'button', textContent: name, value: id });
+      button.classList.toggle('empty', !versionsOf(song).some((one) => one.id === id)); // Which can be written
       button.addEventListener('click', () => { if (id !== this.#choice.version) this.#rewrite({ version: id }); });
       return button;
     }));
+    // A version of one that was added can have several tabs
+    const takes = song.mine?.[this.#choice.version] ?? [];
+    $('song-take').hidden = takes.length < 2;
+    $('song-take').replaceChildren(...takes.map((one, i) => new Option(takeName(one, i), i)));
+    $('song-take').value = this.#choice.take ?? '';
     // One that was added is where it was written, and may have no key
     for (const id of ['song-position', 'song-style']) $(id).closest('label').hidden = Boolean(song.mine);
     $('song-key').closest('label').hidden = !this.#key;
@@ -335,7 +348,7 @@ export class SongView {
 
   /** The songs that the user has added. */
   get #added() {
-    return this.#store.own.added.flatMap((added) => makeSong(added) ?? []);
+    return this.#store.own.added.map(makeSong);
   }
 
   get #genres() {
@@ -351,7 +364,7 @@ export class SongView {
 
   #listSaved() {
     fillList('song-saved', [...this.#added.map((song) => ({
-      name: song.name, about: versionsOf(song).map(({ name }) => name).join(', '), disabled: song.id === this.#song.id, open: () => this.#choose(song),
+      name: song.name, about: versionsOf(song).map(({ name }) => name).join(', ') || 'No Tabs Yet', disabled: song.id === this.#song.id, open: () => this.#choose(song),
     })), ...this.#own.map((saved) => ({
       name: saved.name, about: VERSIONS.find(({ id }) => id === saved.version).name, disabled: saved.name === this.#saved?.name,
       open: () => this.#choose(findSong(saved.song), saved),
@@ -379,15 +392,12 @@ export class SongView {
   }
 
   /** Who wrote it and how it is set up, or nothing if that is not to be seen. */
-  #drawInfo(onPaper = false) {
+  #drawInfo() {
     if (!this.#store.showing().info) return [];
     const { by, genre } = this.#song;
-    const { key, ...others } = FIELDS;
     const head = drawTabHead(this.#tab, {
-      range: this.#transport?.range, moved: this.#choice.transpose, before: [...(by ? [by] : []), `Genre: ${genre}`],
-      fields: onPaper ? {} : { ...others, ...(this.#key ? { key } : {}) },
+      range: this.#transport?.pace, moved: this.#choice.transpose, before: [...(by ? [by] : []), `Genre: ${genre}`],
     });
-    head.style.fontFamily = `"${this.#store.look().fontName}", sans-serif`; // As in the tab editor
     return [head];
   }
 
@@ -413,7 +423,7 @@ export class SongView {
   /** Asks for a song to add. */
   async #add() {
     if (!await this.#mayLeave()) return;
-    const added = await askSong({ added: null, genres: this.#genres, tabs: this.#store.tabs() });
+    const added = await askSong({ added: null, tunings: this.#store.tuningOptions(this.#store.instrument('Other')), version: this.#store.showing().version });
     if (!added) return;
     const { own } = this.#store;
     if (own.hasAdded(added.name)) {
@@ -421,7 +431,10 @@ export class SongView {
       if (!answer) return;
     }
     await own.saveAdded(added);
-    this.#take(makeSong(added));
+    this.#take(makeSong(added), null, { version: added.version });
+    this.#at = { column: 0, string: 0 }; // Ready to be written in
+    this.#showMarks();
+    $('song-sheet').focus();
     say('Saved');
   }
 
@@ -429,14 +442,23 @@ export class SongView {
   async #editDetails() {
     if (!await this.#mayLeave()) return;
     const { added } = this.#song;
-    const changed = await askSong({ added, genres: this.#genres, tabs: this.#store.tabs() });
-    if (changed && await this.#mayReplace(changed.name)) await this.#keep(changed);
+    const { key, signature, tuning, instrument } = takeOf(this.#song, this.#choice).tab;
+    const { version } = this.#choice;
+    const changed = await askSong({
+      added: { ...added, key, signature, tuning }, genres: this.#genres, tabs: this.#store.tabs(), version, tunings: this.#store.tuningOptions(tabInstrument(this.#tab)), tuned: instrument === 'guitar',
+    });
+    if (!changed || !await this.#mayReplace(changed.name)) return;
+    const { changes, ...details } = changed;
+    const { added: made, failed } = withSettings({ ...added, ...details }, changes);
+    await this.#keep(made);
+    if (failed) say(failed === 1 ? 'A tab cannot be played in that tuning, and stays as it was' : `${failed} tabs cannot be played in that tuning, and stay as they were`);
   }
 
   /** Saves the song that was added and is shown now, as it has been changed. */
   async #keep(added) {
     await this.#store.own.saveAdded(added, this.#song.name);
-    this.#take(makeSong(added), null, { version: this.#choice.version });
+    const { version, take } = this.#choice;
+    this.#take(makeSong(added), null, { version, take });
     say('Saved');
   }
 
@@ -445,8 +467,7 @@ export class SongView {
     const name = this.#nameToSave;
     if (!await this.#mayReplace(name)) return false;
     if (this.#song.mine) {
-      const { added } = this.#song;
-      await this.#keep({ ...added, name, tabs: { ...added.tabs, [this.#choice.version]: textOf(this.#tab) } });
+      await this.#keep({ ...withTake(this.#song, this.#choice, this.#tab), name });
       return true;
     }
     const saved = { name, song: this.#song.id, ...this.#choice, key: this.#key, text: toText(this.#tab) };
@@ -496,12 +517,12 @@ export class SongView {
 
   /** Writes the song out again in another version, or somewhere else on the neck. */
   async #rewrite(changes) {
-    if (this.#song.mine && !changes.version) {
+    if (this.#song.mine && !changes.version && !('take' in changes)) {
       await this.#playWith(changes);
       return;
     }
     if (this.#song.mine) { // Each version is a tab by itself
-      if (await this.#mayLeave()) this.#take(this.#song, null, changes);
+      if (await this.#mayLeave()) this.#take(this.#song, null, { version: this.#choice.version, ...changes });
       else this.#showChoice();
       if (this.#choice.version === changes.version) this.#store.choose({ version: changes.version });
       return;
@@ -552,7 +573,7 @@ export class SongView {
 
   /** How far to transpose to get to a key, up or down, whichever is nearer and can be played. */
   #nearest(key) {
-    const start = findKey(this.#song.mine ? this.#song.mine[this.#choice.version].key : firstKey(this.#song, this.#choice.version));
+    const start = findKey(this.#song.mine ? takeOf(this.#song, this.#choice).tab.key : firstKey(this.#song, this.#choice.version));
     const up = (findKey(key).tonic - start.tonic + 12) % 12;
     const nearest = up > 6 ? up - 12 : up;
     const { min, max } = this.#range;
@@ -643,6 +664,7 @@ export class SongView {
 
   #showChoice() {
     const { version, position, transpose, tuning, capo } = this.#choice;
+    if (this.#song.mine) $('song-take').value = this.#choice.take;
     for (const button of $('song-versions').children) button.setAttribute('aria-pressed', String(button.value === version));
     $('song-tuning').replaceChildren(...this.#store.tuningOptions(this.#ready));
     $('song-tuning').value = tuning;
@@ -854,7 +876,10 @@ export class SongView {
     if (along) {
       let to = column + along;
       while (columns[to]?.bar) to += along;
-      take(() => { if (columns[to]) go({ column: to, string }); });
+      take(() => {
+        if (!columns[to] && along > 0 && this.#song.mine) this.#edit(withBar(this.#tab)); // There is always room to go on
+        if (this.#tab.columns[to]) go({ column: this.#tab.columns[to].bar ? to + 1 : to, string });
+      });
     } else if (across) take(() => go({ column, string: Math.max(0, Math.min(columns[column].cells.length - 1, string + across)) }));
     else if (key === 'Delete' || key === 'Backspace') take(() => { if (columns[column].cells[string]) this.#setFret(null); });
     else if (/^\d$/.test(key)) {
@@ -970,33 +995,17 @@ export class SongView {
 
   /** level is whether all lines are to be as high as each other, so that one can take the place of another. */
   #drawLines(width, level = false) {
-    const { beats: counted, tab: tabbed, score: scored, lyrics: worded, chords, scoreFirst, text } = this.#store.showing();
-    if (text) return this.#drawText(width, { counted, scored, worded, level });
+    const { beats: counted, tab: tabbed, score: scored, lyrics: worded, chords, scoreFirst, text, labels, pima } = this.#store.showing();
+    const shown = pima ? this.#tab : withoutFingers(this.#tab);
+    if (text) return drawTextLines(shown, { width, scored, counted, worded, level }); // There is nothing to edit in them
     const tied = tiedNotes(this.#tab);
-    return drawTabLines(this.#tab, {
-      width, level, tabbed, scored, scoreFirst, worded, counted, fingered: true, even: true, wayOf: chords ? (chord) => this.#wayOf(chord) : null,
+    return drawTabLines(shown, {
+      width, level, labels, tabbed, scored, scoreFirst, worded, counted, fingered: true, even: true, wayOf: chords ? (chord) => this.#wayOf(chord) : null,
       column: this.#choice.version === 'hard' && !this.#song.mine ? NARROW : undefined,
-      labelOf: (cell) => {
-        if (tied.has(cell)) return `(${cell.fret})`;
-        return `${cell.wrap}${cell.fret}${CLOSE[cell.wrap] ?? ''}${cell.marks.filter((mark) => mark !== '_').join('')}`;
+      labelOf: ({ fret }, cell) => {
+        if (tied.has(cell)) return `(${fret})`;
+        return `${cell.wrap}${fret}${CLOSE[cell.wrap] ?? ''}${cell.marks.filter((mark) => mark !== '_').join('')}`;
       },
-    });
-  }
-
-  /** The same lines in text format. There is nothing to edit in them. */
-  #drawText(width, { counted, scored, worded, level }) {
-    const { style, pieces } = writeText(this.#tab, { font: TEXT, width, scored, counted, worded });
-    const lines = pieces.filter(({ line }) => line);
-    const rows = Math.max(...lines.map(({ text }) => text.split('\n').length));
-    return lines.map(({ text, score, line: { from, to, x, width: wide } }) => {
-      const box = Object.assign(document.createElement('div'), { className: 'picture-line in-text' });
-      Object.assign(box.style, style);
-      // As many rows over each, so that one can take the place of another
-      const least = worded && this.#tab.columns.slice(from, to + 1).some(({ word }) => word) ? rows : rows - 1;
-      const more = level ? Math.max(0, least - text.split('\n').length) : 0;
-      box.append(Object.assign(document.createElement('pre'), { textContent: `${'\n'.repeat(more)}${text}` }), ...(score ? [score] : []));
-      const edges = [...Array.from({ length: to - from + 1 }, (_, i) => x(from + i) - 8), wide];
-      return { from, to, box, picture: box, x, y: () => 0, width: wide, edges };
     });
   }
 
@@ -1048,7 +1057,7 @@ export class SongView {
     verses.append(...this.#drawVerses());
     return showPreview({
       title: this.#saved?.name ?? this.#song.name,
-      blocks: [...this.#drawInfo(true), ...this.#drawLines(PAPER).map(({ box }) => box), ...(verses.children.length ? [verses] : [])],
+      blocks: [...this.#drawInfo(), ...this.#drawLines(PAPER).map(({ box }) => box), ...(verses.children.length ? [verses] : [])],
       holder: Object.assign(document.createElement('div'), { className: 'song-sheet' }),
     });
   }

@@ -31,9 +31,9 @@ export const INSTRUMENTS = [
     spacing: 32,
     dots: { 3: 1, 5: 1, 7: 1, 9: 1, 12: 2, 15: 1, 17: 1, 19: 1, 21: 1, 24: 2 },
     materials: [
-      { id: 'steel', type: 'Acoustic', strings: 'steel', sound: { samples: 'steel', repeat: 2.5 }, gauges: gauges('12 16 24w 32w 42w 53w') },
-      { id: 'nylon', type: 'Classical', strings: 'nylon', sound: { samples: 'nylon', repeat: 2.5 }, gauges: gauges('28 32 40 29w 35w 43w') },
-      { id: 'electric', type: 'Electric', strings: 'steel', sound: { samples: 'electric', repeat: 2.5 }, gauges: gauges('10 13 17 26w 36w 46w') },
+      { id: 'steel', type: 'Acoustic', strings: 'steel', sound: { samples: 'steel', repeat: 2.5, scratch: { from: 'acoustic', rate: 1 } }, gauges: gauges('12 16 24w 32w 42w 53w') },
+      { id: 'nylon', type: 'Classical', strings: 'nylon', sound: { samples: 'nylon', repeat: 2.5, scratch: { from: 'acoustic', rate: 0.94 } }, gauges: gauges('28 32 40 29w 35w 43w') },
+      { id: 'electric', type: 'Electric', strings: 'steel', sound: { samples: 'electric', repeat: 2.5, scratch: { from: 'electric', rate: 1.06 } }, gauges: gauges('10 13 17 26w 36w 46w') },
     ],
     count: 6,
     tunings: [
@@ -78,7 +78,7 @@ export const INSTRUMENTS = [
     fretRange: [20, 24],
     spacing: 42,
     dots: { 3: 1, 5: 1, 7: 1, 9: 1, 12: 2, 15: 1, 17: 1, 19: 1, 21: 1, 24: 2 },
-    materials: [{ id: 'steel', strings: 'steel', sound: { samples: 'bass', repeat: 2.8 }, gauges: gauges('45w 65w 85w 105w') }],
+    materials: [{ id: 'steel', strings: 'steel', sound: { samples: 'bass', repeat: 2.8, scratch: { from: 'electric', rate: 0.7 } }, gauges: gauges('45w 65w 85w 105w') }],
     count: 4,
     tunings: [
       { id: 'standard', name: 'Standard', notes: 'E1 A1 D2 G2', group: 'standard' },
@@ -105,7 +105,7 @@ export const INSTRUMENTS = [
     dots: { 3: 1, 5: 1, 7: 1, 10: 1, 12: 2, 15: 1, 17: 1, 19: 1 }, // Fret 10, not 9 as on a guitar
     // Played on nylon guitar recordings. Speeding up a lower note also shrinks
     // the sound of the body, towards that of a ukulele
-    materials: [{ id: 'nylon', strings: 'nylon', sound: { samples: 'nylon', repeat: 1.9, borrow: 5 }, gauges: gauges('28 32 40 28') }],
+    materials: [{ id: 'nylon', strings: 'nylon', sound: { samples: 'nylon', repeat: 1.9, borrow: 5, scratch: { from: 'acoustic', rate: 1.3 } }, gauges: gauges('28 32 40 28') }],
     count: 4,
     tunings: [
       { id: 'standard', name: 'Standard (High G)', notes: 'G4 C4 E4 A4', group: 'standard' },
@@ -127,16 +127,16 @@ export const TUNING_GROUPS = [
 ];
 
 /**
- * The tunings of an instrument to list under each heading: { name, tunings }. The most usual come
- * first, and the rest are by name. current is the id of the one in use, which is always there.
+ * The tunings of an instrument to list under each heading: { name, tunings }. The user's own come
+ * first, then the most usual, and the rest are by name. current is the id of the one in use, which is always there.
  */
 export function groupTunings({ tunings, usual }, current) {
-  const listed = TUNING_GROUPS.map(({ id, name }) => ({
+  const [own, ...listed] = TUNING_GROUPS.map(({ id, name }) => ({
     name, tunings: tunings.filter((t) => t.group === id && !usual.includes(t.id)).sort((a, b) => a.name.localeCompare(b.name, 'en')),
   }));
   const other = tunings.filter((t) => !t.group && t.id === current);
   const first = { name: 'Most Common', tunings: usual.map((id) => tunings.find((t) => t.id === id)) };
-  return [first, ...listed, { name: 'Other', tunings: other }].filter((group) => group.tunings.length > 0);
+  return [own, first, ...listed, { name: 'Other', tunings: other }].filter((group) => group.tunings.length > 0);
 }
 
 const pick = (list, id) => list.find((item) => item.id === id) ?? list[0];

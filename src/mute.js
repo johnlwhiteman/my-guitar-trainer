@@ -16,18 +16,26 @@ export function letMute(stream) {
 
 function show() {
   for (const button of document.querySelectorAll('[data-mute]')) {
-    button.querySelector('span').textContent = muted ? 'Unmute Microphone' : 'Mute Microphone';
+    const name = muted ? 'Unmute Microphone' : 'Mute Microphone';
+    const text = button.querySelector('span');
+    if (text) text.textContent = name;
+    else button.title = button.ariaLabel = name;
     button.setAttribute('aria-pressed', String(muted));
   }
 }
 
+function set(on) {
+  muted = on;
+  streams.forEach(apply);
+  show();
+}
+
+/** For where the input is turned on by itself, and so is meant to be heard. */
+export const unmute = () => set(false);
+
 export function setUpMute() {
   for (const button of document.querySelectorAll('[data-mute]')) {
-    button.addEventListener('click', () => {
-      muted = !muted;
-      streams.forEach(apply);
-      show();
-    });
+    button.addEventListener('click', () => set(!muted));
   }
   show();
 }

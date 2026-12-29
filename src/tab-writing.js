@@ -49,7 +49,7 @@ function roomForWords(columns) {
 /**
  * A tab as text: { title, about, systems, legend, places }, each a list of lines but
  * the title. places says where each system has its columns, or null for a heading:
- * { from, to, at, width }, in letters, at being the middle of each column. least is
+ * { from, to, at, width, over }, in letters, over being how many rows are over the strings, at being the middle of each column. least is
  * the fewest letters from one column to the next, counted whether to write the beats
  * over the strings, and worded whether to write what is sung under them.
  */
@@ -89,7 +89,7 @@ export function writeTab(tab, name, across = WIDTH, least = 2, counted = false, 
     const end = () => {
       if (!rows?.strings[0]) return;
       const over = [rows.chords, rows.fingers, rows.above, rows.beats].filter((row) => row.trim()).map((row) => `${' '.repeat(margin + 1)}${row}`.trimEnd());
-      places.push({ from: rows.from, to: rows.from + rows.at.length - 1, at: rows.at, width: margin + 1 + rows.strings[0].length });
+      places.push({ over: over.length, from: rows.from, to: rows.from + rows.at.length - 1, at: rows.at, width: margin + 1 + rows.strings[0].length });
       systems.push([...over, ...rows.strings.map((row, i) => `${names[i].padEnd(margin)}|${row}`), ...(rows.words ? [`${' '.repeat(margin + 1)}${rows.words}`] : [])]);
     };
     const add = (texts, above = [[], []]) => {
@@ -123,7 +123,7 @@ export function writeTab(tab, name, across = WIDTH, least = 2, counted = false, 
       // A bar that does not fit goes on a line of its own, if it fits there
       const whole = (stop - i + 1) * width + 4;
       const used = margin + 1 + rows.strings[0].length;
-      if (rows.strings[0] && ((first && used + whole > across && whole < across - margin) || used + width + 4 > across)) {
+      if (rows.strings[0] && ((first && used + whole > across && whole < across - margin && used > across / 2) || used + width + 4 > across)) {
         end();
         begin();
         first = true;
@@ -188,6 +188,7 @@ const COUNT = /^\s*'[\s']*$/; // Marks for the beats, which are not read
 const PICKING = /^\s*[pima]{1,4}(?:\s+[pima]{1,4})*\s*$/;
 const SIGNS = /^[\sPpMm.\->nV⊓|]+$/;
 const HEADING = /^\s*(?:\[.+\]|[A-Za-z][\w '-]{1,24}\s*\d*:)\s*$/;
+const PART = /^\s*\[Part \d+\]\s*$/; // Which writeTab() puts over what is on a line of its own. Another heading, such as for a verse, only begins a bar
 
 /** What is sung, on the line under the strings, which begins to the right of their names. Anything else there is a remark. */
 const wordsOn = (line = '') => (/^\s{2,}\S/.test(line) && /[A-Za-z]/.test(line) && !chordsOn(line).length && !PICKING.test(line) && !SIGNS.test(line) ? [...line.matchAll(/\S+/g)].map(({ 0: name, index: at }) => ({ name, at })) : []);
@@ -213,11 +214,12 @@ export function readTab(text, like = {}) {
   const { instrument = 'guitar' } = like;
   const all = text.replaceAll('\r', '').replaceAll('\t', '    ').replace(/[–—−‐‑]/g, '-').replaceAll('’', "'").split('\n');
   const runs = []; // Strings on lines in a row: { strings, above, heading }
-  let heading = false;
+  let heading = null; // What came before, 'part' or 'section'
   all.forEach((line, i) => {
     const string = readString(line);
     if (!string) {
-      if (HEADING.test(line)) heading = true;
+      if (PART.test(line)) heading = 'part';
+      else if (HEADING.test(line)) heading ||= 'section';
       return;
     }
     if (runs.length && runs.at(-1).end === i - 1) {
@@ -226,7 +228,7 @@ export function readTab(text, like = {}) {
     } else {
       const over = all.slice(Math.max(0, i - 4), i).filter((row) => !COUNT.test(row)).reverse();
       runs.push({ strings: [string], end: i, above: over, heading, start: i });
-      heading = false;
+      heading = null;
     }
   });
   if (!runs.length) throw new Error('No tab in text format was found there');
@@ -234,7 +236,7 @@ export function readTab(text, like = {}) {
   if (!height) throw new Error('Only tabs with six strings, or four for bass and ukulele, can be converted');
   const systems = runs.filter(({ strings }) => strings.length % height === 0).flatMap(({ strings, above, heading: starts, start, end }) => (
     Array.from({ length: strings.length / height }, (_, i) => ({
-      strings: strings.slice(i * height, (i + 1) * height), above: i ? [] : above, line: all[start], starts: starts && !i,
+      strings: strings.slice(i * height, (i + 1) * height), above: i ? [] : above, line: all[start], starts: i ? null : starts,
       below: (i + 1) * height === strings.length ? wordsOn(all[end + 1]) : [],
     }))));
 
@@ -263,7 +265,8 @@ export function readTab(text, like = {}) {
   tab.columns = [];
   tab.starts = [];
   read.forEach((system, i) => {
-    if (i === 0 || (systems[i].starts && tab.columns.length > tab.starts.at(-1))) tab.starts.push(tab.columns.length);
+    if (i === 0 || (systems[i].starts === 'part' && tab.columns.length > tab.starts.at(-1))) tab.starts.push(tab.columns.length);
+    else if (systems[i].starts && !tab.columns.at(-1).bar) tab.columns.push({ bar: '|' });
     tab.columns.push(...toColumns(system, even ? spacing : 0, unit, height));
   });
   if (tab.columns.every((column) => column.bar || isBlank(column))) throw new Error('There are no notes in that tab');

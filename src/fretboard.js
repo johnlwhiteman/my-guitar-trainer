@@ -8,15 +8,18 @@ import { drawWood } from './wood.js';
 // Each skin's id is also that of its board in wood.js.
 //   marks   colour of note markers, which should contrast with the board
 //   dots    pearl or onyx
-//   metal   'dark' for frets and strings that stand out on a pale board
+//   flat    for one drawn like a diagram, with nothing shaded, instead of metal and wood: { board, fret, wide, dot }, its colours,
+//           how wide a fret is, and hollow, whether wound strings are
 export const SKINS = [
-  { id: 'plain', name: 'Simple', marks: 'black', dots: 'onyx', metal: 'dark' },
-  { id: 'rosewood', name: 'Rosewood', marks: 'white', dots: 'pearl' },
-  { id: 'pau-ferro', name: 'Pau ferro', marks: 'white', dots: 'pearl' },
-  { id: 'walnut', name: 'Walnut', marks: 'white', dots: 'pearl' },
+  { id: 'black-and-white', name: 'Black and white', marks: 'black', flat: { board: '#ffffff', fret: '#000000', wide: 3, dot: null } },
   { id: 'ebony', name: 'Ebony', marks: 'white', dots: 'pearl' },
   { id: 'maple', name: 'Maple', marks: 'black', dots: 'onyx' },
+  { id: 'pau-ferro', name: 'Pau ferro', marks: 'white', dots: 'pearl' },
   { id: 'roasted-maple', name: 'Roasted maple', marks: 'white', dots: 'onyx' },
+  { id: 'rosewood', name: 'Rosewood', marks: 'white', dots: 'pearl' },
+  { id: 'walnut', name: 'Walnut', marks: 'white', dots: 'pearl' },
+  { id: 'white', name: 'White', marks: 'black', flat: { board: '#ffffff', fret: '#808080', wide: 6, dot: null } },
+  { id: 'yellow', name: 'Yellow', marks: 'black', flat: { board: '#ffff99', fret: '#808080', wide: 6, dot: '#bdbdbd', hollow: true } },
 ];
 
 /** The skin with an id, or maple if there is none. */
@@ -75,6 +78,7 @@ export class Fretboard {
     this.#flipped = flipped;
     this.#container.classList.toggle('flipped', flipped);
     this.#container.dataset.marks = known.marks;
+    this.#container.dataset.board = known.id;
     this.#draw();
     this.mark(this.#marked);
     this.sound(this.#played);
@@ -163,7 +167,9 @@ export class Fretboard {
     const neck = document.createElement('div');
     neck.className = 'neck';
     neck.style.aspectRatio = `${LENGTH} / ${height}`;
-    neck.append(this.#woodCanvas());
+    const { flat } = this.#skin;
+    if (flat) neck.style.background = flat.board;
+    else neck.append(this.#woodCanvas());
 
     this.#marksLayer = svg('g', {});
     this.#playedLayer = svg('g', { class: 'played' });
@@ -175,7 +181,7 @@ export class Fretboard {
         this.#gradients(),
         ...this.#drawDots(),
         ...this.#drawFrets(),
-        svg('rect', { x: this.#place(0, NUT), y: 0, width: NUT, height, fill: this.#paint('nut') }),
+        svg('rect', { x: this.#place(0, NUT), y: 0, width: NUT, height, fill: flat ? '#000' : this.#paint('nut') }),
         ...this.#strings,
         ...(capo > 0 && capo <= this.#frets ? [this.#drawCapo()] : []),
         this.#marksLayer,
@@ -274,10 +280,9 @@ export class Fretboard {
       .filter(([fret]) => fret <= this.#frets);
   }
 
-  /** The fill for a part: nut, fret, dot, string or capo. */
-  #paint(part, material = part) {
-    const dark = this.#skin.metal === 'dark' && ['nut', 'fret', 'string'].includes(part);
-    return `url(#${this.#id}-${dark ? 'dark-' : ''}${material})`;
+  /** The fill for a material, by its name in #gradients(). */
+  #paint(material) {
+    return `url(#${this.#id}-${material})`;
   }
 
   #gradients() {
@@ -292,12 +297,6 @@ export class Fretboard {
       make('nylon', 'down', [0, '#c9c4b8'], [0.35, '#ffffff'], [1, '#9a9488']),
       make('pearl', 'across', [0, '#ffffff'], [0.45, '#d9dcd6'], [0.6, '#f3efe6'], [1, '#bfc4c2']),
       make('onyx', 'down', [0, '#000000'], [0.6, '#1c1c1c'], [1, '#4a4a4a']),
-      // Darker metal, to stand out against a pale board
-      make('dark-fret', 'across', [0, '#3c3c3c'], [0.35, '#f4f4f4'], [0.6, '#a2a2a2'], [1, '#2a2a2a']),
-      make('dark-nut', 'across', [0, '#3a3a3a'], [0.35, '#161616'], [1, '#000000']),
-      make('dark-steel', 'down', [0, '#3a3a3a'], [0.35, '#b5b5b5'], [0.7, '#4a4a4a'], [1, '#0c0c0c']),
-      make('dark-wound', 'down', [0, '#2c2c2c'], [0.35, '#a8a8a8'], [0.7, '#444444'], [1, '#080808']),
-      make('dark-nylon', 'down', [0, '#8a8a8a'], [0.35, '#ffffff'], [0.75, '#9c9c9c'], [1, '#4a4a4a']),
       svg('pattern', { id: `${this.#id}-winding`, width: 2.4, height: 20, patternUnits: 'userSpaceOnUse', patternTransform: 'skewX(-12)' },
         svg('rect', { width: 0.9, height: 20, fill: '#000', 'fill-opacity': 0.42 })),
     );
@@ -306,9 +305,10 @@ export class Fretboard {
   #drawDots() {
     const middle = this.#height / 2;
     const { strings, spacing } = this.#instrument;
-    const fill = this.#paint('dot', this.#skin.dots);
+    const fill = this.#skin.flat ? this.#skin.flat.dot : this.#paint(this.#skin.dots);
     // Double dots sit between strings, a string's width either side of the middle
     const away = spacing * (strings.length % 2 ? 1.5 : 1);
+    if (!fill) return [];
     return this.#dots().flatMap(([fret, dots]) =>
       (dots === 2 ? [-away, away] : [0]).map((offset) =>
         svg('circle', { cx: this.#place(this.#fingerX(fret)), cy: middle + offset, r: 7, fill })));
@@ -316,11 +316,12 @@ export class Fretboard {
 
   #drawFrets() {
     const height = this.#height;
-    const shadow = this.#skin.metal === 'dark' ? 0.16 : 0.28;
+    const { flat } = this.#skin;
     return Array.from({ length: this.#frets }, (_, i) => {
       const x = this.#place(this.#fretX(i + 1));
+      if (flat) return svg('rect', { x: x - flat.wide / 2, y: 0, width: flat.wide, height, fill: flat.fret });
       return svg('g', {},
-        svg('rect', { x: x + 1, y: 0, width: 4, height, fill: '#000', 'fill-opacity': shadow }),
+        svg('rect', { x: x + 1, y: 0, width: 4, height, fill: '#000', 'fill-opacity': 0.28 }),
         svg('rect', { x: x - 2.5, y: 0, width: 5, height, fill: this.#paint('fret') }));
     });
   }
@@ -339,12 +340,18 @@ export class Fretboard {
   #drawString({ gauge, wound }, index) {
     const y = this.#stringY(index) - gauge / 2;
     const bar = (attributes) => svg('rect', { x: 0, width: LENGTH, y, height: gauge, ...attributes });
-    const shadow = this.#skin.metal === 'dark' ? 0.18 : 0.35;
+    const glow = svg('rect', { class: 'glow', x: 0, width: LENGTH, y: y + gauge / 2 - 9, height: 18 });
+    const { flat } = this.#skin;
+    if (flat) {
+      const size = Math.max(1.4, gauge * 0.9);
+      const line = { y: y + (gauge - size) / 2, height: size };
+      return svg('g', {}, glow, bar(wound && flat.hollow ? { ...line, x: -2, width: LENGTH + 4, fill: '#fff', stroke: '#000', 'stroke-width': 1.2 } : { ...line, fill: '#000' }));
+    }
     const material = wound ? 'wound' : this.#instrument.material === 'nylon' ? 'nylon' : 'steel';
     const string = svg('g', {},
-      svg('rect', { class: 'glow', x: 0, width: LENGTH, y: y + gauge / 2 - 9, height: 18 }),
-      bar({ y: y + gauge * 0.5 + 3, fill: '#000', 'fill-opacity': shadow }), // Shadow on the wood
-      bar({ fill: this.#paint('string', material) }));
+      glow,
+      bar({ y: y + gauge * 0.5 + 3, fill: '#000', 'fill-opacity': 0.35 }), // Shadow on the wood
+      bar({ fill: this.#paint(material) }));
     if (wound) string.append(bar({ fill: `url(#${this.#id}-winding)` }));
     return string;
   }

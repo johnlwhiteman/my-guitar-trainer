@@ -18,7 +18,6 @@ const GLYPHS = {
 const RESTS = { 4: 0xE4E3, 2: 0xE4E4, 1: 0xE4E5, 0.5: 0xE4E6, 0.25: 0xE4E7, 0.125: 0xE4E8 };
 const FLAGS = { 0.5: [0xE240, 0xE241], 0.25: [0xE242, 0xE243], 0.125: [0xE244, 0xE245] }; // For stems up and down
 export const digit = (character) => String.fromCodePoint(0xE080 + Number(character));
-export const QUARTER = String.fromCodePoint(0xECA5);
 
 // Where the sharps and flats of a key go with a G clef, in order
 const KEY_PLACES = { sharp: [38, 35, 39, 36, 33, 37, 34], flat: [34, 37, 33, 36, 32, 35, 31] };

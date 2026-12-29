@@ -1,6 +1,7 @@
 // Records an input device, and passes the sound on as it comes in.
 
 import { openInput } from './devices.js';
+import { hearStream } from './input-level.js';
 
 export class Recorder {
   #run = 0; // Goes up on every start and stop, so stale async work can tell
@@ -34,7 +35,7 @@ export class Recorder {
     this.#stream = stream;
     this.#context = context;
     stream.getAudioTracks()[0].addEventListener('ended', () => { if (run === this.#run) onLost(); });
-    const source = context.createMediaStreamSource(stream);
+    const source = hearStream(context, stream);
     const input = new AnalyserNode(context, { fftSize: 2048 });
     const capture = new AudioWorkletNode(context, 'capture', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
     capture.port.onmessage = ({ data }) => { if (run === this.#run) onSound(data); };

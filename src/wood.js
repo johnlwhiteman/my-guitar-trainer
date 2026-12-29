@@ -11,7 +11,6 @@ const WOODS = {
   'pau-ferro': { dark: [92, 56, 38], light: [186, 132, 92], streaks: 1.1, pores: 0.45, fibres: 0.2, seed: 83 },
   'roasted-maple': { dark: [136, 86, 46], light: [196, 142, 88], streaks: 0.65, pores: 0.12, fibres: 0.16, seed: 41 },
   // Not a wood, but white lacquer with the grain just showing through
-  plain: { dark: [206, 206, 206], light: [252, 252, 252], streaks: 0.45, pores: 0.12, fibres: 0.12, seed: 53 },
   maple: { dark: [205, 158, 98], light: [243, 212, 160], streaks: 0.6, pores: 0.1, fibres: 0.16, seed: 37 },
 };
 

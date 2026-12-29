@@ -18,6 +18,7 @@ export class MetronomePanel {
   #picture = null; // One of FACES
   #bpm = 100;
   #running = false;
+  #onShow = () => {};
   #frame = null; // { window, id } of the next one to be drawn
 
   /** store has load() and save(settings). now() is where the metronome is, as TabPlayer has it. */
@@ -30,7 +31,7 @@ export class MetronomePanel {
       <div class="small-face" data-part="picture"></div>
       <div class="with-face-controls">
         <div>
-          <button type="button" data-part="on" aria-pressed="false">Metronome</button>
+          <label class="tick"><input type="checkbox" data-part="on"> Metronome</label>
           <fieldset>
             <label>Style <select data-part="face"></select></label>
             <label>Volume <input type="range" data-part="volume" min="0" max="100" step="1"></label>
@@ -48,7 +49,7 @@ export class MetronomePanel {
     face.append(...FACES.map(({ id, name }) => new Option(name, id)));
     meter.append(new Option('Same as Tab', AS_TAB), ...METERS.map(({ id }) => new Option(id, id)));
     parts.append(...PARTS.map(([value, name]) => new Option(name, value)));
-    on.addEventListener('click', () => this.#change({ on: !this.#settings.on }));
+    on.addEventListener('change', () => this.#change({ on: on.checked }));
     face.addEventListener('change', () => this.#change({ face: face.value }));
     meter.addEventListener('change', () => this.#change({ meter: meter.value }));
     parts.addEventListener('change', () => this.#change({ parts: Number(parts.value) }));
@@ -71,6 +72,24 @@ export class MetronomePanel {
       parts: PARTS.some(([value]) => value === parts) ? parts : 1,
       volume: volume >= 0 && volume <= 100 ? volume : 80, // Percent
     };
+  }
+
+  /** Has onShow(on) called now, and whenever it may have been turned on or off. */
+  watch(onShow) {
+    this.#onShow = onShow;
+    onShow(this.#settings.on);
+  }
+
+  toggle() {
+    this.#change({ on: !this.#settings.on });
+  }
+
+  /** Takes over what was changed in another player, which has the same. */
+  follow() {
+    const settings = MetronomePanel.#clean(this.#store.load());
+    if (JSON.stringify(settings) === JSON.stringify(this.#settings)) return;
+    this.#settings = settings;
+    this.#show();
   }
 
   /** The signature of the tab, or '' if it has none. */
@@ -153,7 +172,8 @@ export class MetronomePanel {
     const { Face } = FACES.find((f) => f.id === face);
     this.#clicker.setSound(Face.sound).catch(() => {}); // Then it is only silent
     this.#clicker.volume = volume / 100;
-    this.#parts.on.setAttribute('aria-pressed', String(on));
+    this.#parts.on.checked = on;
+    this.#onShow(on);
     for (const fieldset of this.#fieldsets) fieldset.disabled = !on;
     this.#parts.picture.classList.toggle('off', !on);
     if (!(this.#picture instanceof Face)) {

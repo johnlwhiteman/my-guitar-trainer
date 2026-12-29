@@ -19,6 +19,8 @@ const CLOSE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M1
 
 const GEAR = `<svg viewBox="0 0 24 24" class="drawn gear" aria-hidden="true"><circle cx="12" cy="12" r="2.8"/><circle cx="12" cy="12" r="6.6"/><path class="teeth" d="M12 5.4V3M12 21V18.6M5.4 12H3M21 12H18.6M7.3 7.3L5.6 5.6M18.4 18.4L16.7 16.7M7.3 16.7L5.6 18.4M18.4 5.6L16.7 7.3"/></svg>`;
 
+const METRONOME = `<svg viewBox="0 0 24 24" class="drawn" aria-hidden="true"><path d="M9 3.5H15L19 20.5H5ZM6.3 15.5H17.7M12 15.5L17.5 5.5"/></svg>`;
+
 const stepper = (id, label, min, max) => `
   <div class="stepper" role="group" aria-labelledby="${id}-label">
     <label for="${id}" id="${id}-label">${label}</label>
@@ -71,6 +73,7 @@ export class Transport {
       onPass: (bpm) => {
         this.#at.bpm = bpm;
         this.#showPosition();
+        this.#showPace(bpm);
       },
       onBeat: (beat) => this.#metronome.showBeat(beat),
       onWait: (left) => { this.#parts.time.textContent = `Starting in ${left}`; },
@@ -88,6 +91,7 @@ export class Transport {
         <button type="button" data-part="backwards"></button>
         <button type="button" data-part="play"></button>
         <button type="button" data-part="loop" title="Loop" aria-label="Loop" aria-pressed="false">${LOOP}</button>
+        <button type="button" data-part="tick" title="Metronome" aria-label="Metronome" aria-pressed="false">${METRONOME}</button>
         <div class="speed">
           ${stepper(`${id}-bpm`, 'BPM', MIN_BPM, MAX_BPM)}
           <div class="slide"><input type="range" data-part="slider" min="${MIN_BPM}" max="${MAX_BPM}" step="1" aria-label="BPM"></div>
@@ -98,7 +102,7 @@ export class Transport {
         <select data-part="waitUnit" aria-label="Unit"><option value="beats">Beats</option><option value="seconds">Seconds</option></select>
       </div>
       <div class="rise">
-        <button type="button" data-part="rise" aria-pressed="false">Trainer</button>
+        <label class="tick"><input type="checkbox" data-part="rise"> Trainer</label>
         <fieldset data-part="riseSettings" disabled>
           ${stepper(`${id}-rise-from`, 'From', MIN_BPM, MAX_BPM)}
           ${stepper(`${id}-rise-by`, 'By', 1, 100)}
@@ -114,8 +118,11 @@ export class Transport {
     this.#parts.backwards.addEventListener('click', () => this.#press(true));
     this.#parts.stop.addEventListener('click', () => this.stop());
     this.#parts.loop.addEventListener('click', () => this.#setLoop(!this.#loop));
-    this.#parts.rise.addEventListener('click', () => this.#setRising(!this.#rising));
+    this.#parts.tick.addEventListener('click', () => this.#metronome.toggle());
+    this.#metronome.watch((on) => this.#parts.tick.setAttribute('aria-pressed', String(on)));
+    this.#parts.rise.addEventListener('change', () => this.#setRising(this.#parts.rise.checked));
     const change = (bpm) => {
+      if (bpm === this.#bpm && this.#at.bpm) this.#player.setSpeed(bpm); // Back from where it had gone up to
       this.bpm = bpm;
       source.onBpm(bpm);
     };
@@ -166,14 +173,23 @@ export class Transport {
     return this.#rising && this.#rise.to > this.#rise.from ? { from: this.#rise.from, to: this.#rise.to } : null;
   }
 
+  /** The same to be shown: while it is going up, only the speed that it is at now. */
+  get pace() {
+    const { range } = this;
+    return range && this.#state !== 'stopped' && this.#at.bpm ? { from: this.#at.bpm, to: this.#at.bpm } : range;
+  }
+
   get bpm() {
     return this.#bpm;
   }
 
   /** The speed chosen. Can change while playing. */
   set bpm(bpm) {
+    if (bpm === this.#bpm) {
+      this.#showBpm(this.#at.bpm || bpm); // It may have gone up since
+      return;
+    }
     this.#showBpm(bpm);
-    if (bpm === this.#bpm) return;
     this.#bpm = bpm; // First, as what follows may lead back here
     if (!this.#fromChosen) this.#setRise('from', bpm);
     if (this.#state !== 'stopped') this.#at.bpm = bpm;
@@ -264,7 +280,14 @@ export class Transport {
     this.#at = { index: 0, column: null, bpm: 0 };
     this.#steps = [];
     this.#show();
+    this.#showPace(this.#bpm);
     this.#source.onStep(null);
+  }
+
+  /** Shows the speed that it has gone up to, or again the one that was chosen, once it has stopped. */
+  #showPace(bpm) {
+    this.#showBpm(bpm);
+    if (this.#rising) this.#source.onRange();
   }
 
   #setWait(changes) {
@@ -303,6 +326,7 @@ export class Transport {
     close.addEventListener('click', () => options.hidePopover());
     const top = Object.assign(document.createElement('div'), { className: 'options-top' });
     top.append(Object.assign(document.createElement('h3'), { textContent: 'Player Settings' }), close);
+    options.addEventListener('beforetoggle', ({ newState }) => { if (newState === 'open') this.#show(); });
     options.append(top, ...container.querySelectorAll(':scope > .rise'));
     const gear = Object.assign(document.createElement('button'), { type: 'button', title: 'Player Settings', innerHTML: GEAR });
     gear.setAttribute('aria-label', gear.title);
@@ -328,9 +352,10 @@ export class Transport {
     key(play, this.playing && !this.#backwards, 'Play', PLAY);
     key(backwards, this.playing && this.#backwards, 'Play Backwards', PLAY_BACKWARDS);
     loop.setAttribute('aria-pressed', String(this.#loop));
-    rise.setAttribute('aria-pressed', String(this.#rising));
+    rise.checked = this.#rising;
     rise.closest('.transport').classList.toggle('rising', this.#rising); // It then goes at other speeds than the one chosen
     riseSettings.disabled = !this.#rising;
+    this.#metronome.follow();
     this.#wait = this.#source.wait.load(); // There may be another player, with the same
     this.#showWait(this.#wait.count);
     this.#parts.waitUnit.value = this.#wait.unit;

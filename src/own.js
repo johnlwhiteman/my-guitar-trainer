@@ -1,6 +1,7 @@
-// What the user has made: tunings and chords, each with a name of its own for its instrument, songs, scales and chord progressions.
+// What the user has made: tunings and chords, each with a name of its own for its instrument, songs, scales, chord progressions and strumming patterns.
 
 import { INSTRUMENTS, OWN_NAME, listOwnTunings } from './instruments.js';
+import { STRUM_NAME, readPattern, slotsText } from './strum-patterns.js';
 
 export const SONG_NAME = 80;
 export const SCALE_NAME = 40;
@@ -19,9 +20,10 @@ export class Own {
   #added;
   #scales;
   #progressions;
+  #strums;
   #write;
 
-  /** saved is { tunings, chords, songs, added, scales, progressions } as it was written, or damaged. write() gets the same, and keeps it, and may fail. */
+  /** saved is { tunings, chords, songs, added, scales, progressions, strums } as it was written, or damaged. write() gets the same, and keeps it, and may fail. */
   constructor(saved, write) {
     this.#write = write;
     this.#tunings = readList(saved?.tunings, readTuning);
@@ -30,6 +32,7 @@ export class Own {
     this.#added = readList(saved?.added, readAdded);
     this.#scales = readList(saved?.scales, readScale);
     this.#progressions = readList(saved?.progressions, readProgression);
+    this.#strums = readList(saved?.strums, readStrum);
     listOwnTunings(this.#tunings);
   }
 
@@ -65,7 +68,10 @@ export class Own {
   });
   removeSong = (name) => this.#change({ songs: this.#songs.filter((song) => song.name !== name) });
 
-  /** The songs that the user has added, as { name, by, genre, lyrics, tabs }, tabs being the text of each version that there is. */
+  /**
+   * The songs that the user has added, as { name, by, genre, lyrics, version, key, signature, tuning, tabs }: which version it was begun in, how
+   * a tab that is still to be written starts, and those that there are, as { version, name, text }, of which a version can have any number.
+   */
   get added() {
     return [...this.#added].sort(byName);
   }
@@ -96,8 +102,19 @@ export class Own {
   removeScale = (name) => this.#change({ scales: this.#scales.filter((scale) => !isCalled(scale, name)) });
   removeProgression = (name) => this.#change({ progressions: this.#progressions.filter((progression) => !isCalled(progression, name)) });
 
+  /** The strumming patterns, as { name, genre, signature, parts, bpm, slots }, see strum-patterns.js, slots being one text. */
+  get strums() {
+    return [...this.#strums].sort(byName);
+  }
+
+  hasStrum = (name) => this.#strums.some((strum) => isCalled(strum, name));
+
+  /** Saves one of those, in place of any other that has its name or is called old. */
+  saveStrum = (strum, old = strum.name) => this.#change({ strums: [...this.#strums.filter((other) => !isCalled(other, strum.name) && !isCalled(other, old)), strum] });
+  removeStrum = (name) => this.#change({ strums: this.#strums.filter((strum) => !isCalled(strum, name)) });
+
   async #change(changes) {
-    const all = { tunings: this.#tunings, chords: this.#chords, songs: this.#songs, added: this.#added, scales: this.#scales, progressions: this.#progressions, ...changes };
+    const all = { tunings: this.#tunings, chords: this.#chords, songs: this.#songs, added: this.#added, scales: this.#scales, progressions: this.#progressions, strums: this.#strums, ...changes };
     await this.#write(all);
     this.#tunings = all.tunings;
     this.#chords = all.chords;
@@ -105,6 +122,7 @@ export class Own {
     this.#added = all.added;
     this.#scales = all.scales;
     this.#progressions = all.progressions;
+    this.#strums = all.strums;
     if (changes.tunings) listOwnTunings(all.tunings);
   }
 }
@@ -144,6 +162,12 @@ function readProgression({ name, chords } = {}) {
   return known && typeof chords === 'string' && chords.trim() ? { name: known, chords: chords.trim() } : null;
 }
 
+function readStrum(saved) {
+  const name = cleanName(saved?.name, STRUM_NAME);
+  const read = name && readPattern(saved);
+  return read ? { name, genre: cleanName(read.genre, STRUM_NAME), signature: read.signature, parts: read.parts, bpm: read.bpm, slots: slotsText(read) } : null;
+}
+
 /** song is what it was made from, by its id in songs.js, and text the tab as it is now. */
 function readSaved({ name, song, version, position, transpose, tuning, capo, style, shapes, key, text } = {}) {
   const known = cleanName(name, SONG_NAME);
@@ -158,9 +182,15 @@ function readSaved({ name, song, version, position, transpose, tuning, capo, sty
   };
 }
 
-function readAdded({ name, by, genre, lyrics, tabs } = {}) {
+function readAdded({ name, by, genre, lyrics, version, key, signature, tuning, tabs } = {}) {
   const known = cleanName(name, SONG_NAME);
-  const read = Object.fromEntries(Object.entries(tabs ?? {}).filter(([, text]) => typeof text === 'string'));
-  if (!known || !Object.keys(read).length) return null;
-  return { name: known, by: cleanName(by, SONG_NAME), genre: cleanName(genre, SONG_NAME) || 'Other', lyrics: typeof lyrics === 'string' ? lyrics : '', tabs: read };
+  if (!known) return null;
+  // There used to be one for each version, by that
+  const all = Array.isArray(tabs) ? tabs : Object.entries(tabs ?? {}).map(([id, text]) => ({ version: id, text }));
+  return {
+    name: known, by: cleanName(by, SONG_NAME), genre: cleanName(genre, SONG_NAME) || 'Other', lyrics: typeof lyrics === 'string' ? lyrics : '',
+    version: typeof version === 'string' ? version : 'simple', key: typeof key === 'string' ? key : '',
+    signature: typeof signature === 'string' ? signature : '4/4', tuning: typeof tuning === 'string' ? tuning : 'standard',
+    tabs: all.filter((tab) => typeof tab?.text === 'string' && typeof tab.version === 'string').map((tab) => ({ version: tab.version, name: cleanName(tab.name, SONG_NAME), text: tab.text })),
+  };
 }

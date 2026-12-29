@@ -1,6 +1,7 @@
 // What the editors have in common at the top: the icons for the book, and the buttons that hide things.
 
 import { svg } from './svg.js';
+import { LABELS } from './tab-picture.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -124,6 +125,11 @@ export function fillShowMenu(menu, items, title = 'Show') {
   menu.append(title ? Object.assign(document.createElement('h3'), { textContent: title }) : document.createElement('hr'), ...buttons);
   return () => buttons.forEach((button, i) => button.setAttribute('aria-checked', String(items[i].on())));
 }
+
+/** The items for what is on the strings, for fillShowMenu(). chosen() is one of LABELS, and choose(labels) takes another. */
+export const labelItems = (id, chosen, choose) => Object.entries(LABELS).map(([labels, name]) => ({
+  id: `${id}-${labels}`, name, on: () => chosen() === labels, act: () => choose(labels),
+}));
 
 /** Makes a menu of what can be shown, as for fillShowMenu(), come up when part of the page is clicked with the right button. more has { title, items } to go after that, title being left out for a line. */
 export function setUpMenu(id, area, items, more = []) {

@@ -28,10 +28,13 @@ export const LINKS = ['h', 'p', '/', '\\', '_']; // Marks that lead to the next 
 export const MARKS = ['b', 'r', 'tr', 'T', '~', ...LINKS];
 export const FINGERS = ['p', 'i', 'm', 'a']; // Of the picking hand: thumb, index, middle and ring
 export const ABOVE = ['PM', '>', 'n', 'V', ...FINGERS];
+/** The tab without them, to be shown so. */
+export const withoutFingers = (tab) => ({ ...tab, columns: tab.columns.map((column) => (column.above?.length ? { ...column, above: column.above.filter((sign) => !FINGERS.includes(sign)) } : column)) });
 const CLOSE = { '': '', '(': ')', '<': '>' };
 
 export const SIGNATURES = ['2/4', '3/4', '4/4', '5/4', '6/4', '7/4', '3/8', '6/8', '7/8', '9/8', '12/8'];
 const DEFAULT_BPM = 100;
+const REACH = 4; // Frets from the first finger to the last
 
 export const CHORD_LENGTH = 20; // Letters
 /** A chord's name as it is kept: on one line, without the sign that goes between two of them. */
@@ -97,8 +100,10 @@ export function stringFor(tab, column, midi, keep = -1) {
   const last = lastFret(tab);
   const { cells } = tab.columns[column];
   const fretOn = (string) => midi - pitchOf(tab, { fret: 0, wrap: '' }, string);
+  const held = cells.flatMap((cell, string) => (cell?.fret > 0 && string !== keep ? [cell.fret] : []));
+  const inReach = (fret) => fret === 0 || held.every((other) => Math.abs(other - fret) <= REACH);
   const options = cells.map((_, string) => string)
-    .filter((string) => (cells[string] === null || string === keep) && fretOn(string) >= 0 && fretOn(string) <= last);
+    .filter((string) => (cells[string] === null || string === keep) && fretOn(string) >= 0 && fretOn(string) <= last && (string === keep || inReach(fretOn(string))));
   if (options.includes(keep)) return keep;
   const fretted = (c) => c.cells?.filter((cell) => cell && cell.fret > 0).map(({ fret }) => fret) ?? [];
   const near = [cells, ...tab.columns.slice(0, column).reverse().map((c) => c.cells ?? [])]
@@ -266,6 +271,34 @@ export function deleteArea(tab, area) {
   const [first, last] = [area.from, area.from + left - 1];
   if (left > 0 && !cleared.columns.slice(first, last + 1).every(isBlank)) return { tab: cleared, left };
   return { tab: left > 0 || cleared.columns.every((c) => c.bar) ? removeColumns(cleared, first, last) : cleared, left: 0 };
+}
+
+/**
+ * The bars that an area { from, to } of columns touches, as { from, to, number }, to being the barline that ends the last of
+ * them if there is one. A barline is of the bar that it ends.
+ */
+export function barsIn(tab, area) {
+  const line = lineAt(tab, area.from);
+  const isBar = (i) => Boolean(tab.columns[i].bar);
+  let { from, to } = area;
+  while (from > line.from && !isBar(from - 1)) from--;
+  const last = lineAt(tab, to).to;
+  while (to < last && !isBar(to)) to++;
+  const inside = tab.columns.slice(from, to).filter(({ bar }, i) => bar && i > 0).length;
+  return { from, to, number: 1 + inside };
+}
+
+/** Empties bars, and leaves them as long as they are. */
+export function clearBars(tab, area) {
+  const { from, to } = barsIn(tab, area);
+  const [empty] = emptyColumns(stringCount(tab), 1);
+  return { ...tab, columns: tab.columns.map((column, i) => (i >= from && i <= to && !column.bar ? empty : column)) };
+}
+
+/** Takes bars out, with the barline at their end. */
+export function deleteBars(tab, area) {
+  const { from, to } = barsIn(tab, area);
+  return removeColumns(tab, from, to);
 }
 
 /**

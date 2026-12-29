@@ -6,6 +6,7 @@ to FLAC for this app.
 | Folder  | Used for | Recording | Licence |
 | ------- | -------- | --------- | ------- |
 | `steel` | Acoustic guitar | Archtop guitar played with a pick, from [Shinyguitar](https://github.com/sfzinstruments/karoryfer.shinyguitar) by Karoryfer Lecolds, played by D. Smolken | CC0 (public domain) |
+| `scratch` | Muted strums | Muted strings strummed with a pick, from Shinyguitar as well, through a microphone and through the pickup | CC0 (public domain) |
 | `electric` | Electric guitar | Epiphone Emily the Strange, from [Emilyguitar](https://github.com/sfzinstruments/karoryfer.emilyguitar) by Karoryfer Lecolds | CC0 (public domain) |
 | `bass`  | Bass     | Squier Jazz Bass, from [Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass) by Karoryfer Lecolds | CC0 (public domain) |
 | `nylon` | Classical guitar, ukulele | [ClassicalGuitar-multisampled](https://freesound.org/people/quartertone/packs/11573/) by quartertone (Freesound), by way of [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) by Nicholaus Brosowsky | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and CC BY 3.0 in tonejs-instruments |
@@ -20,7 +21,7 @@ CC BY requires the credit for `nylon` to stay with the app if it is shared. The 
 
 # Voices
 
-The phrases in `src/voices` were made for this app with speech models released into the
+The phrases in `src/voices`, and the words of the strum editor there, were made for this app with speech models released into the
 public domain, in [Piper](https://github.com/OHF-Voice/piper1-gpl) format, by
 [Bryce Beattie](https://brycebeattie.com/files/tts/). Only the finished phrases are included.
 

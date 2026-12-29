@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { INSTRUMENTS, groupTunings } from '../src/instruments.js';
 import {
-  ABOVE, BARS, COLUMNS, MARKS, clearArea, copyArea, deleteArea, fromText, insertBar as addBar, insertColumns, insertLine, isWritten, isEmpty, lines,
+  ABOVE, BARS, COLUMNS, MARKS, barsIn, clearArea, clearBars, copyArea, deleteArea, deleteBars, fromText, insertBar as addBar, insertColumns, insertLine, isWritten, isEmpty, lines,
   newNote, newTab, paste, removeColumns, trimLine, stringFor, stringNames, toText,
   withAbove, withCell, withRoom,
 } from '../src/tab.js';
@@ -318,4 +318,20 @@ test('the metronome begins where the music is in its bar', () => {
   tab = insertBar(insertBar(tab, 2, '|'), 11, '|'); // Two columns lead into a bar of eight
   assert.deepEqual([0, 1, 3, 7].map((column) => placeInBar(tab, column)), [3, 3.5, 0, 2]);
   assert.equal(placeInBar({ ...tab, signature: '' }, 7), 0);
+});
+
+test('bars are cleared and deleted', () => {
+  let tab = newTab('guitar', 'standard');
+  [[0, 5], [1, 7], [3, 9], [4, 3], [6, 8]].forEach(([column, fret]) => { tab = withCell(tab, { column, string: 0 }, () => newNote(fret)); });
+  ({ tab } = addBar(tab, 2, '|', true));
+  ({ tab } = addBar(tab, 5, '|', true)); // 57-|93|-8
+  const frets = (t) => t.columns.map((c) => c.bar ?? c.cells[0]?.fret ?? '-').join('').replace(/-+$/, '');
+  assert.equal(frets(tab), '57-|93|-8');
+  assert.deepEqual(barsIn(tab, { from: 4, to: 4 }), { from: 4, to: 6, number: 1 });
+  assert.deepEqual(barsIn(tab, { from: 3, to: 3 }), { from: 0, to: 3, number: 1 }); // The bar that it ends
+  assert.deepEqual(barsIn(tab, { from: 1, to: 5 }), { from: 0, to: 6, number: 2 });
+  assert.equal(frets(clearBars(tab, { from: 4, to: 4 })), '57-|--|-8');
+  assert.equal(frets(deleteBars(tab, { from: 4, to: 4 })), '57-|-8');
+  assert.equal(frets(deleteBars(tab, { from: 1, to: 5 })), '-8');
+  assert.equal(clearBars(tab, { from: 1, to: 1 }).columns.length, tab.columns.length);
 });

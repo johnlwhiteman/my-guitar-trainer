@@ -3,6 +3,7 @@
 // clips  where each phrase is in the voice's file: start and length, in seconds.
 //        '0' to '11' are the notes from C to B, and 'reference 0' and so on are
 //        "Here is reference note C" and so on.
+// strums the same for the words of the strum editor, which are in a file of their own. The quick ones are for when there is less time.
 
 export const VOICES = [
   {
@@ -39,6 +40,24 @@ export const VOICES = [
       begin: [40.2544, 0.9079],
       next: [41.2624, 0.858],
     },
+    strums: {
+      file: 'kristin-strums.flac',
+      clips: {
+        down: [0.0, 0.3772],
+        'quick down': [0.4772, 0.2689],
+        up: [0.8461, 0.3194],
+        'quick up': [1.2654, 0.2341],
+        bass: [1.5996, 0.3785],
+        'quick bass': [2.0781, 0.2713],
+        mute: [2.4495, 0.3975],
+        'quick mute': [2.947, 0.2744],
+        rest: [3.3214, 0.4073],
+        'quick rest': [3.8287, 0.3081],
+        'quick and': [4.2368, 0.2597],
+        and: [4.5965, 0.4274],
+        'slow and': [5.1239, 0.6262],
+      },
+    },
   },
   {
     id: 'linda',
@@ -73,6 +92,24 @@ export const VOICES = [
       incorrect: [34.4075, 0.858],
       begin: [35.3655, 0.9279],
       next: [36.3934, 0.9179],
+    },
+    strums: {
+      file: 'linda-strums.flac',
+      clips: {
+        down: [0.0, 0.348],
+        'quick down': [0.448, 0.2434],
+        up: [0.7914, 0.2701],
+        'quick up': [1.1615, 0.1934],
+        bass: [1.4549, 0.386],
+        'quick bass': [1.9409, 0.2981],
+        mute: [2.339, 0.3123],
+        'quick mute': [2.7513, 0.2009],
+        rest: [3.0522, 0.3768],
+        'quick rest': [3.529, 0.2404],
+        'quick and': [3.8694, 0.2963],
+        and: [4.2657, 0.4122],
+        'slow and': [4.7779, 0.6268],
+      },
     },
   },
   {
@@ -109,6 +146,24 @@ export const VOICES = [
       begin: [36.9619, 0.9478],
       next: [38.0098, 0.9279],
     },
+    strums: {
+      file: 'john-strums.flac',
+      clips: {
+        down: [0.0, 0.3447],
+        'quick down': [0.4447, 0.2332],
+        up: [0.7779, 0.2209],
+        'quick up': [1.0987, 0.1429],
+        bass: [1.3416, 0.3706],
+        'quick bass': [1.8122, 0.2208],
+        mute: [2.133, 0.3293],
+        'quick mute': [2.5623, 0.2196],
+        rest: [2.8819, 0.3704],
+        'quick rest': [3.3523, 0.2288],
+        'quick and': [3.6811, 0.2812],
+        and: [4.0623, 0.4141],
+        'slow and': [4.5764, 0.6246],
+      },
+    },
   },
   {
     id: 'bryce',
@@ -143,6 +198,24 @@ export const VOICES = [
       incorrect: [39.2565, 0.8481],
       begin: [40.2045, 1.0875],
       next: [41.3921, 1.0476],
+    },
+    strums: {
+      file: 'bryce-strums.flac',
+      clips: {
+        down: [0.0, 0.3711],
+        'quick down': [0.4711, 0.2449],
+        up: [0.816, 0.2464],
+        'quick up': [1.1624, 0.1805],
+        bass: [1.4429, 0.3735],
+        'quick bass': [1.9163, 0.2379],
+        mute: [2.2542, 0.3657],
+        'quick mute': [2.72, 0.2457],
+        rest: [3.0657, 0.3785],
+        'quick rest': [3.5442, 0.2794],
+        'quick and': [3.9236, 0.2959],
+        and: [4.3195, 0.4283],
+        'slow and': [4.8477, 0.6127],
+      },
     },
   },
 ];

@@ -3,20 +3,21 @@
 // the same way: a place on the staff is chosen first, and then written on.
 
 import {
-  ABOVE, CHORD_LENGTH, FINGERS, HIDDEN, LINKS, MARKS, SIGNATURES, clearArea, copyArea, deleteArea, fromText, insertBar, insertColumns, isBlank,
+  ABOVE, CHORD_LENGTH, FINGERS, HIDDEN, LINKS, MARKS, SIGNATURES, barsIn, clearArea, clearBars, copyArea, deleteArea, deleteBars, fromText, insertBar, insertColumns, isBlank,
   insertBars, insertLine, readHead, isEmpty, isWritten, lastFret, lineAt, lines, newNote, newTab, paste, pitchOf, removeColumns, stringFor, tabInstrument, toText, trimLine, withAbove, withCell, withChord, withSetUp,
-  WORD_LENGTH, withPlayed, withRoom, withWord,
+  WORD_LENGTH, withPlayed, withRoom, withWord, withoutFingers,
 } from './tab.js';
 import { canGuessKey, canGuessSignature, guessKey, guessSignature } from './guess.js';
-import { KEYS, keyLabel, keyName, moveKey, spelled } from './key.js';
+import { KEYS, keyLabel, keyName, moveKey } from './key.js';
 import { INSTRUMENTS } from './instruments.js';
 import { ask } from './ask.js';
 import { nameNotes } from './chords.js';
 import { inputProblem } from './devices.js';
 import { Fingering } from './fingering.js';
 import { LevelMeter } from './level-meter.js';
+import { unmute } from './mute.js';
 import { LiveNotes } from './live-notes.js';
-import { TINY, drawTiny, spread, widthOf } from './tab-picture.js';
+import { TINY, drawTiny, namesOn, spread, widthOf } from './tab-picture.js';
 import { withSignature } from './rebar.js';
 import { say } from './notice.js';
 import { showPreview } from './print-preview.js';
@@ -26,7 +27,7 @@ import { drawTabHead } from './tab-head.js';
 import { transposed } from './transpose.js';
 import { makeStepper } from './stepper.js';
 import { svg } from './svg.js';
-import { buttonGroup, fillPicks, fillShowMenu, makeFold, picture, popUpAt, setUpIcons } from './toolbar.js';
+import { buttonGroup, fillPicks, fillShowMenu, labelItems, makeFold, picture, popUpAt, setUpIcons } from './toolbar.js';
 import { writeText } from './tab-as-text.js';
 import { isWriting, readTab, tabToText, tabToWriting, writeTab } from './tab-writing.js';
 import { tabSteps } from './tab-steps.js';
@@ -70,6 +71,7 @@ export const SIGNS = [
 // The other buttons, for editing: what each does, its name, its keys with Ctrl, and its picture
 const PLUS = (x) => `M${x} 9V15M${x - 3} 12H${x + 3}`;
 const PRINT = 'M7 9V3H17V9M7 17H4V9H20V17H17M7 14H17V21H7Z';
+const CONVERT = 'M4 3H13M4 7H10M17.5 3V10.5M14 7.5L17.5 11L21 7.5M3 14.5H21M3 18H21M3 21.5H21';
 export const EDITS = [
   [
     { does: 'undo', name: 'Undo', keys: ['z'], path: 'M8 4L4 8L8 12M4 8H14A5 5 0 0 1 14 18H8' },
@@ -86,7 +88,7 @@ export const EDITS = [
     { does: 'insertEnd', name: 'Insert Space at the End of the Tab', path: `M20 3V21M3 6H12M3 12H12M3 18H12${PLUS(15.5)}` },
     { does: 'trimLeft', name: 'Trim Left', path: 'M4 3V21M21 12H9M13.5 7.5L9 12L13.5 16.5' },
     { does: 'trimRight', name: 'Trim Right', path: 'M20 3V21M3 12H15M10.5 7.5L15 12L10.5 16.5' },
-    { does: 'insertBars', name: 'Insert Bars', path: 'M3 5V19M9 5V19M15 5V19M3 8H15M3 12H15M3 16H15M20 9V15M17 12H23' },
+    { does: 'insertBars', name: 'Insert Bar', path: 'M3 5V19M9 5V19M15 5V19M3 8H15M3 12H15M3 16H15M20 9V15M17 12H23' },
     { does: 'insertLine', name: 'Insert Tab Below', hint: 'Enter', path: 'M3 4H21M3 8H21M3 12H21M12 15V21M9 18H15' },
   ],
 ];
@@ -101,11 +103,13 @@ const LOOK = [
   { name: 'Chords', on: ({ chords }) => chords, setting: (tabPictures) => ({ tabPictures }) },
   { name: 'Info', on: ({ info }) => info, setting: (tabInfo) => ({ tabInfo }) },
   { name: 'Lyrics', on: ({ lyrics }) => lyrics, setting: (tabLyrics) => ({ tabLyrics }) },
+  { name: 'PIMA', on: ({ pima }) => pima, setting: (tabPima) => ({ tabPima }) },
   // One of these two is always there
   { name: 'Score', on: ({ score: on }) => on, setting: (on) => ({ score: on, ...(on ? {} : { tabStrings: true }) }) },
   { name: 'Tabs', on: ({ strings }) => strings, setting: (tabStrings) => ({ tabStrings, ...(tabStrings ? {} : { score: true }) }) },
   { name: 'Text', on: ({ format }) => format === 'text', setting: (on) => ({ tabFormat: on ? 'text' : 'tab' }) },
 ];
+// What the strings can show, also in the settings
 const WORDS = '16px Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif'; // Also in style.css
 const STROKES = { n: '\uE610', V: '\uE612' }; // In the Bravura font
 const PAPER = 690; // The width of a page inside its margins, in pixels, on Letter or A4
@@ -158,7 +162,6 @@ const instrumentOf = (text) => {
 const ZOOMS = { min: 50, max: 200, step: 10 }; // In percent
 const SLACK = 20; // Kept free at the right end, for a barline
 // For what is in the line over a tab
-const FIELDS = { tuning: 'tab-tuning', capo: 'tab-capo', transpose: 'tab-transpose', key: 'tab-key', signature: 'tab-signature', bpm: 'tab-bpm' };
 const PADDING = 32; // At both sides together, as in style.css
 
 export class TabsView {
@@ -170,6 +173,8 @@ export class TabsView {
   #raw = null; // Text that has been typed or pasted but not converted, if any
   #spacing; // How far apart its columns are in letters, while that is known
   #shownText = ''; // The tab as text, as it is shown
+  #about = ''; // How it is set up, as text
+  #systems = []; // The lines of that, as from writeText(), each with its element, and under, that of its score
   #clipboard = null; // What the last copy left on the clipboard, once it is there
   #paper = false; // While it is drawn for a page
   #format = null; // How the settings had it shown when it was last drawn: 'tab' or 'text'
@@ -215,7 +220,7 @@ export class TabsView {
    * controls for editing; current(), the instrument
    * in use from setUp(); choose({ instrument, tuning, capo }) to change it;
    * setCapo(capo), which does not stop what is playing; tuningOptions(instrument);
-   * sound(); and look(), how to draw tabs: { beats, chords, info, lyrics, score, strings,
+   * sound(); and look(), how to draw tabs: { beats, chords, info, lyrics, pima, score, strings,
    * labels, format, size, font, fontName, leftHanded }; ownChords(), the names of the user's own; shapeOf(name),
    * how to play a chord, as from firstShape(); and input(), the device to listen to.
    */
@@ -409,7 +414,6 @@ export class TabsView {
         $('tab-main').hidden = !shown;
         $('tab-icons').hidden = !shown || this.#asText;
         $('tab-listen').hidden = this.#asText;
-        $('tab-converting').hidden = !shown || !this.#asText;
         $('tab-bar').classList.toggle('folded', !shown);
       },
     });
@@ -422,7 +426,11 @@ export class TabsView {
     print.setAttribute('aria-label', 'Print Tab');
     print.append(picture(PRINT));
     print.addEventListener('click', () => this.#inBook(() => this.#print()));
-    $('tab-files').append(buttonGroup([print]));
+    const convert = Object.assign(document.createElement('button'), { id: 'tab-convert', title: 'Convert Text to Tab', disabled: true });
+    convert.setAttribute('aria-label', convert.title);
+    convert.append(picture(CONVERT));
+    convert.addEventListener('click', () => this.#convert());
+    $('tab-files').append(buttonGroup([convert, print]));
 
     const text = $('tab-text');
     text.addEventListener('input', () => {
@@ -445,12 +453,7 @@ export class TabsView {
         if (type === 'cut') document.execCommand('delete');
       });
     }
-    $('tab-convert').addEventListener('click', () => this.#convert());
-    $('tab-discard').addEventListener('click', () => {
-      this.#raw = null;
-      this.#draw();
-      this.#focus();
-    });
+    this.#dragText();
   }
 
   /** Text that is not converted is shown as it is, whatever the settings say. */
@@ -459,7 +462,7 @@ export class TabsView {
   }
 
   #showConverting() {
-    for (const id of ['tab-convert', 'tab-discard']) $(id).disabled = this.#raw === null;
+    $('tab-convert').disabled = this.#raw === null;
   }
 
   /** Puts the focus on the tab, however it is shown. */
@@ -489,7 +492,7 @@ export class TabsView {
   async #convert() {
     let read;
     try {
-      read = readTab(this.#raw, { ...this.#tab, spacing: this.#spacing });
+      read = readTab(saysHow(this.#raw) ? this.#raw : `${this.#about}\n\n${this.#raw}`, { ...this.#tab, spacing: this.#spacing });
     } catch (error) {
       this.#say(error.message);
       return false;
@@ -517,15 +520,15 @@ export class TabsView {
     return true;
   }
 
-  /** Takes text from elsewhere that has a tab in it, shows it as it is, and offers to convert it. */
-  async #takeText(text) {
+  /** Takes text from elsewhere that has a tab in it, shows it as it is, and converts it, after a question if it is pasted. */
+  async #takeText(text, pasted = true) {
     const own = isEmpty(this.#tab) || readTab(text, this.#tab).tab.instrument !== this.#tab.instrument;
     // It goes under anything that is there already
     const before = own ? '' : `${this.#raw ?? tabToText(this.#tab)}\n\n[Part ${this.#tab.starts.length + 1}]\n\n`;
     this.#raw = before + text.replaceAll('\r', '').trimEnd();
     this.#spacing = undefined;
     this.#draw();
-    await this.#offerToConvert();
+    await (pasted ? this.#offerToConvert() : this.#convert());
   }
 
   /** Opens a file with a tab in it, in text format or as this app once saved them. */
@@ -548,7 +551,7 @@ export class TabsView {
     }
     $('tab-name').value = (tab ? '' : readTab(text).name) || name;
     this.#showBook();
-    if (!tab) await this.#takeText(text);
+    if (!tab) await this.#takeText(text, false);
   }
 
   /** The tab in text format, for a file. */
@@ -556,10 +559,16 @@ export class TabsView {
     return this.#raw ?? tabToWriting(this.#tab, $('tab-name').value.trim() || 'Untitled');
   }
 
-  /** The tab as text, in pieces, as from writeText(). font is its size, and width how much room there is, in pixels. */
-  #writeText(font, width) {
-    const { fontName, score: scored, beats: counted, lyrics: worded } = this.#store.look();
-    return writeText(this.#tab, { font, mono: TAB_FONTS.some(({ name, mono }) => mono && name === fontName) ? fontName : null, width, scored, counted, worded });
+  /** The tab as text, in pieces, as from writeText(). size is that of its numbers, and width how much room there is, in pixels. */
+  #writeText(size, width) {
+    const { fontName, score: scored, beats: counted, lyrics: worded, pima } = this.#store.look();
+    return writeText(pima ? this.#tab : withoutFingers(this.#tab), { size, like: `"${fontName}", sans-serif`, mono: TAB_FONTS.some(({ name, mono }) => mono && name === fontName) ? fontName : null, width, scored, counted, worded });
+  }
+
+  /** The line that says how it is set up, or nothing if that is not to be seen. */
+  #drawHead() {
+    if (!this.#store.look().info) return [];
+    return [drawTabHead(this.#tab, { range: this.#transport.pace, moved: this.#tab.moved ?? 0 })];
   }
 
   /** Shows the text, at a size in percent. */
@@ -567,18 +576,131 @@ export class TabsView {
     const box = $('tab-text');
     const { style, about, pieces, spacing } = this.#writeText(this.#store.look().font, (this.#width - PADDING - 4) / (size / 100));
     Object.assign(box.style, style, { zoom: size / 100 });
-    const parts = [`${about}\n\n`];
-    pieces.forEach(({ text, score: under }, i) => {
-      const last = i === pieces.length - 1;
+    $('tab-text-info').style.zoom = size / 100;
+    $('tab-text-info').replaceChildren(...(this.#raw === null || !saysHow(this.#raw) ? this.#drawHead() : []));
+    this.#about = about;
+    const systems = [];
+    const parts = pieces.flatMap(({ text, line, score: under }, i) => {
+      const element = Object.assign(document.createElement('span'), { textContent: text });
+      if (line) systems.push({ ...line, element, under });
       // What follows a score is on a new line already
-      parts.push(`${text}\n`, ...(under ? [under] : []), ...(last ? [] : ['\n']));
+      return [element, '\n', ...(under ? [under] : []), ...(i === pieces.length - 1 ? [] : ['\n'])];
     });
-    this.#shownText = parts.filter((part) => typeof part === 'string').join('');
+    this.#shownText = parts.map(readPart).join('');
     if (this.#raw === null) {
       box.replaceChildren(...parts);
       this.#spacing = spacing;
-    } else if (readText(box) !== this.#raw) box.replaceChildren(this.#raw);
-    this.#showConverting();
+      this.#systems = systems;
+    } else {
+      if (readText(box) !== this.#raw) box.replaceChildren(this.#raw);
+      this.#systems = [];
+    }
+    this.#showTextChosen();
+  }
+
+  /** The place in the text nearest to the pointer, as { column, string }, string being null under the strings, or null if it is on no line. */
+  #textPlaceAt({ clientX, clientY }) {
+    const zoom = this.#store.look().size / 100;
+    const box = $('tab-text').getBoundingClientRect();
+    const across = (clientX - box.left) / zoom + $('tab-text').scrollLeft;
+    const found = this.#systems.map((system) => ({ system, ...this.#spanOf(system) })).find(({ top, bottom }) => clientY >= top && clientY < bottom);
+    if (!found) return null;
+    const { system: { from, to, x, top, row, strings }, top: begin } = found;
+    const columns = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+    const column = columns.reduce((a, b) => (Math.abs(x(b) - across) < Math.abs(x(a) - across) ? b : a));
+    const string = Math.floor(((clientY - begin) / zoom - top) / row);
+    return { column, string: string >= strings ? null : Math.max(0, string) };
+  }
+
+  /** From where to where a line of text is on the screen, with the score under it. */
+  #spanOf({ element, under }) {
+    const { top, bottom } = element.getBoundingClientRect();
+    return { top, bottom: under ? under.getBoundingClientRect().bottom : bottom };
+  }
+
+  /** Drags over the text to highlight places in it, as in the tab. A click puts the caret there. */
+  #dragText() {
+    const text = $('tab-text');
+    let press = null;
+    text.addEventListener('pointerdown', (event) => {
+      const place = event.button === 0 && this.#raw === null ? this.#textPlaceAt(event) : null;
+      if (!place) return;
+      if (event.shiftKey) {
+        this.#highlightText(this.#anchor ?? this.#at, place);
+        return;
+      }
+      press = { place, at: [event.clientX, event.clientY] };
+      text.setPointerCapture(event.pointerId);
+    });
+    // The browser would highlight whole lines of text
+    text.addEventListener('mousedown', (event) => { if (press || (event.shiftKey && this.#raw === null)) event.preventDefault(); });
+    text.addEventListener('pointermove', (event) => {
+      if (!press) return;
+      const place = this.#textPlaceAt(event);
+      if (!place || (!press.dragged && Math.hypot(event.clientX - press.at[0], event.clientY - press.at[1]) < 5)) return;
+      press.dragged = true;
+      text.focus({ preventScroll: true });
+      this.#highlightText(press.place, place);
+    });
+    text.addEventListener('pointerup', ({ clientX, clientY }) => {
+      if (press && !press.dragged) {
+        const { column, string } = press.place;
+        text.focus({ preventScroll: true });
+        this.#choose({ column, string: string ?? 0 });
+        const caret = document.caretPositionFromPoint(clientX, clientY);
+        if (caret && text.contains(caret.offsetNode)) getSelection().collapse(caret.offsetNode, caret.offset);
+      }
+      press = null;
+    });
+    text.addEventListener('pointercancel', () => { press = null; });
+    text.addEventListener('keydown', (event) => {
+      if (this.#raw !== null || event.altKey) return;
+      const { key, ctrlKey } = event;
+      const does = ctrlKey ? { z: 'undo', y: 'redo', Z: 'redo', ...(this.#anchor ? { c: 'copy', x: 'cut', v: 'paste' } : {}) }[key] : null;
+      if (does) this.#edit(does);
+      else if (this.#anchor && key === 'Delete') this.#delete();
+      else if (this.#anchor && key === 'Backspace') this.#clear();
+      else if (this.#anchor && key === 'Escape') this.#choose(this.#at);
+      else {
+        if (this.#anchor && !ctrlKey && key.length === 1) this.#choose(this.#at); // It is typed at the caret
+        return;
+      }
+      event.preventDefault();
+    });
+  }
+
+  /** Highlights from one place in the text to another. Under the strings, that is whole columns. */
+  #highlightText(from, to) {
+    getSelection().removeAllRanges();
+    if (from.string === null || to.string === null) this.#chooseColumns(to.column, from.column);
+    else this.#choose({ column: to.column, string: to.string }, { column: from.column, string: from.string });
+  }
+
+  /** Covers some places in the text, as { from, to, top, bottom }, on every line that they are on. */
+  #coverText(className, { from, to, top, bottom }) {
+    const home = $('tab-text-box');
+    for (const old of home.querySelectorAll(`.${className}`)) old.remove();
+    if (from === null) return null;
+    const zoom = this.#store.look().size / 100;
+    const [box, page] = [$('tab-text').getBoundingClientRect(), home.getBoundingClientRect()];
+    const covers = this.#systems.filter((system) => system.from <= to && system.to >= from).map((system) => {
+      const { x, row, strings } = system;
+      const span = this.#spanOf(system);
+      const [first, last] = [Math.max(from, system.from), Math.min(to, system.to)];
+      const half = row * 0.4; // Half a column, near enough
+      const [left, right] = [x(first) - half - 1, last < system.to ? Math.max(x(last) + half + 1, x(last + 1) - half - 1) : system.width];
+      const isAll = top === 0 && bottom >= strings - 1;
+      const [upper, lower] = isAll ? [span.top, span.bottom] : [span.top + (system.top + top * row) * zoom, span.top + (system.top + (bottom + 1) * row) * zoom];
+      const cover = Object.assign(document.createElement('div'), { className });
+      Object.assign(cover.style, { left: `${box.left - page.left + (left - $('tab-text').scrollLeft) * zoom}px`, width: `${(right - left) * zoom}px`, top: `${upper - page.top}px`, height: `${lower - upper}px` });
+      return cover;
+    });
+    home.append(...covers);
+    return covers[0] ?? null;
+  }
+
+  #showTextChosen() {
+    this.#coverText('text-highlight', this.#anchor && this.#raw === null ? this.#area() : { from: null });
   }
 
   // ---------- Printing ----------
@@ -591,7 +713,10 @@ export class TabsView {
   }
 
   #textForPaper() {
-    const { style, about, pieces, legend } = this.#writeText(13, PAPER);
+    const { style, pieces, legend } = this.#writeText(12, PAPER);
+    this.#paper = true;
+    const head = this.#drawHead();
+    this.#paper = false;
     const block = (text, under = null) => {
       const box = document.createElement('div');
       Object.assign(box.style, style);
@@ -604,7 +729,7 @@ export class TabsView {
       return block(`${before?.heading ? `${before.text}\n` : ''}${piece.text}`, piece.score);
     });
     const holder = Object.assign(document.createElement('div'), { className: 'text-sheet' });
-    return { blocks: [block(about), ...blocks, ...(legend ? [block(legend)] : [])], holder };
+    return { blocks: [...head, ...blocks, ...(legend ? [block(legend)] : [])], holder };
   }
 
   #tabForPaper() {
@@ -837,6 +962,13 @@ export class TabsView {
   }
 
   #showPlayhead(column) {
+    if (this.#asText) {
+      this.#playhead.remove();
+      const cover = this.#coverText('text-played', column === null ? { from: null } : { from: column, to: column, top: 0, bottom: Infinity });
+      cover?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    this.#coverText('text-played', { from: null });
     const at = column === null ? null : $('segments').querySelector(`:is(.cell, .chord)[data-column="${column}"]`);
     if (!at) {
       this.#playhead.remove();
@@ -994,7 +1126,8 @@ export class TabsView {
   }
 
   #pointerDown(event) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || event.target.closest('.tab-head')) return;
+    getSelection().removeAllRanges();
     const open = document.querySelector(':popover-open');
     if (open) { // Then a click only closes it
       open.hidePopover();
@@ -1218,6 +1351,7 @@ export class TabsView {
   }
 
   #shortcut(event) {
+    if (event.key.toLowerCase() === 'c' && String(getSelection())) return; // Of what is over the tab
     const edit = EDITS.flat().find(({ keys }) => keys?.includes(event.shiftKey ? event.key.toUpperCase() : event.key.toLowerCase()));
     if (edit) this.#edit(edit.does);
     else if (event.key.toLowerCase() === 'a') {
@@ -1276,7 +1410,7 @@ export class TabsView {
     const target = stringFor(this.#tab, column, midi, string);
     if (target < 0) {
       const alone = stringFor(withEmpty(this.#tab, column), column, midi);
-      this.#say(alone < 0 ? `That note is out of reach on this ${tabInstrument(this.#tab).name.toLowerCase()}` : 'Every string that could play that note is taken');
+      this.#say(alone < 0 ? `That note is out of reach on this ${tabInstrument(this.#tab).name.toLowerCase()}` : 'No string is free for that note within reach of the others');
       return;
     }
     const old = this.#cellAt(this.#at);
@@ -1406,6 +1540,7 @@ export class TabsView {
 
     const menu = $('tab-menu');
     let spot = [0, 0];
+    let marked = null; // What was highlighted in the text, or where the cursor was
     const showAt = (popover) => popUpAt(popover, ...spot);
     const update = fillShowMenu(menu, LOOK.map(({ name, setting, on }) => ({
       name, on: () => on(this.#store.look()), act: () => {
@@ -1413,23 +1548,78 @@ export class TabsView {
         this.#inPlace(() => this.open());
       },
     })));
+    const updateLabels = fillShowMenu(menu, labelItems('tab-labels', () => this.#store.look().labels, (labels) => {
+      this.#store.setLook({ labels });
+      this.#inPlace(() => this.open());
+    }), 'On the Strings');
     $('view-tabs').addEventListener('contextmenu', (event) => {
-      if (event.target.closest('.tab-tools, .drop')) return;
+      if (event.target.closest('.tab-tools, .drop, input, textarea')) return;
       event.preventDefault();
       if (event.target.closest('.over-card')) return;
       update();
-      $('tab-menu-bars').hidden = $('tab-menu-line').hidden = this.#asText; // Nothing can be put in there
+      updateLabels();
+      for (const item of menu.querySelectorAll('.for-bars')) item.hidden = this.#asText; // There are none to choose there
       const over = event.target.closest('.chord, .above, .picking');
       const column = this.#placeOf(event.target)?.column ?? this.#spotAt(event)?.column ?? (over && Number(over.dataset.column));
       const { from, to } = this.#area();
       if (!this.#asText && column !== undefined && column !== null && (column < from || column > to)) this.#choose(this.#placeOf(event.target) ?? { column, string: 0 });
+      const { number: several } = barsIn(this.#tab, this.#area());
+      for (const [does, name] of [['clear', 'Clear'], ['delete', 'Delete']]) $(`tab-menu-${does}`).textContent = `${name} ${several > 1 ? 'Bars' : 'Bar'}`;
+      marked = this.#asText && getSelection().rangeCount && $('tab-text').contains(getSelection().anchorNode) ? getSelection().getRangeAt(0).cloneRange() : null;
+      const nothing = this.#asText && !this.#isHighlightedText && (!marked || marked.collapsed);
+      $('tab-menu-cut').disabled = $('tab-menu-copy').disabled = nothing;
       spot = [event.clientX, event.clientY];
       showAt(menu);
     });
+    for (const does of ['cut', 'copy', 'paste']) {
+      $(`tab-menu-${does}`).addEventListener('click', () => {
+        menu.hidePopover();
+        if (this.#asText && !this.#isHighlightedText) this.#editText(does, marked);
+        else {
+          this.#edit(does);
+          this.#focus({ preventScroll: true });
+        }
+      });
+    }
+    for (const [does, change] of [['clear', clearBars], ['delete', deleteBars]]) {
+      $(`tab-menu-${does}`).addEventListener('click', () => {
+        menu.hidePopover();
+        const { from } = barsIn(this.#tab, this.#area());
+        const tab = change(this.#tab, this.#area());
+        this.#at = { column: Math.min(from, tab.columns.length - 1), string: Math.max(0, this.#at.string) };
+        this.#anchor = null;
+        this.#place = null;
+        this.#change(tab);
+        this.#focus({ preventScroll: true });
+      });
+    }
     $('tab-menu-bars').addEventListener('click', () => {
       menu.hidePopover();
       showAt(box);
     });
+  }
+
+  /** Whether some of the tab is highlighted in its text, which is then edited like the tab itself. */
+  get #isHighlightedText() {
+    return this.#asText && this.#raw === null && this.#anchor !== null;
+  }
+
+  /** Cuts, copies or pastes in the text, at a range. */
+  async #editText(does, range) {
+    const text = $('tab-text');
+    text.focus({ preventScroll: true });
+    if (range) {
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    }
+    if (does !== 'paste') {
+      document.execCommand(does);
+      return;
+    }
+    const data = new DataTransfer();
+    const pasted = await window.guitar.readClipboard();
+    data.setData('text/plain', pasted);
+    if (text.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))) document.execCommand('insertText', false, pasted.replaceAll('\r', ''));
   }
 
   /** As many notes to a beat as in the last bar there is, or two. */
@@ -1519,6 +1709,7 @@ export class TabsView {
   /** Turns the microphone on. What is played is written from the cursor on. */
   async #listen() {
     this.stop();
+    unmute();
     this.#listening = true;
     this.#showListening();
     this.#focus();
@@ -1712,13 +1903,14 @@ export class TabsView {
     for (const { to } of all) if (tab.columns[to].bar) widths[to] = barWidth(tab.columns[to].bar);
     this.#staves.clear();
     sheet.style.setProperty('--font-name', `"${look.fontName}"`);
-    if (look.info && !this.#asText) sheet.append(drawTabHead(this.#tab, { range: this.#transport.range, moved: this.#tab.moved ?? 0, fields: this.#paper ? {} : FIELDS }));
+    if (!this.#asText) sheet.append(...this.#drawHead());
     if (!this.#asText) sheet.append(...all.map((line) => this.#drawLine(line, { look, names, labels, widths, music, beats })));
     $('segments').replaceChildren(sheet);
     this.#format = look.format;
     $('view-tabs').classList.toggle('as-text', this.#asText);
-    $('tab-text').hidden = !this.#asText;
+    $('tab-text-box').hidden = $('tab-text').hidden = !this.#asText;
     this.#showTools();
+    this.#showConverting();
     if (this.#asText) this.#drawText(size);
     else if (!this.#paper) this.#showChosen();
   }
@@ -1747,19 +1939,19 @@ export class TabsView {
 
   /** What to write for each cell: { text, name }, with the note's name if it goes after its number. */
   #labels(kind) {
-    const { flats } = tabInstrument(this.#tab);
+    const nameOf = namesOn(this.#tab);
     return this.#tab.columns.map(({ cells }) => cells?.map((cell, string) => {
       if (!cell) return null;
-      const name = kind === 'frets' || cell.fret === 'x' ? '' : spelled(pitchOf(this.#tab, cell, string), this.#tab.key, flats);
+      const name = kind === 'frets' ? '' : nameOf(cell, string);
       return { text: noteText(cell, kind === 'notes' && name ? name : cell.fret), name: kind === 'both' ? name : '' };
     }));
   }
 
   #drawLine({ from, to, first, final, whole }, { look, names, labels, widths, music, beats }) {
-    const { strings: tabbed, lyrics } = look;
+    const { strings: tabbed, lyrics, pima } = look;
     const box = Object.assign(document.createElement('div'), { className: 'tab-line' });
     Object.assign(box.dataset, { from, to });
-    const columns = this.#tab.columns.slice(from, to + 1);
+    const columns = (pima ? this.#tab : withoutFingers(this.#tab)).columns.slice(from, to + 1);
     // The last barline is always the one that ends a tab, unless it is a repeat
     const closing = final && columns.at(-1).bar && columns.at(-1).bar !== ':|';
     const adding = final && !columns.at(-1).bar;
@@ -1919,6 +2111,10 @@ export class TabsView {
   }
 
   #showChosen() {
+    if (this.#asText) {
+      this.#showTextChosen();
+      return;
+    }
     this.#ontoScore();
     const { from, to, top, bottom } = this.#area();
     const { column, string } = this.#at;
@@ -1948,6 +2144,10 @@ export class TabsView {
     }
   }
 }
+
+/** Whether text says how it is tuned, as one from elsewhere does. What is shown of a tab does not, as that is over it. */
+const saysHow = (text) => /\b(?:tuning|capo)\b/i.test(text);
+const readPart = (part) => (typeof part === 'string' ? part : readText(part));
 
 /** What is written in the text of a tab, without the scores in it. */
 function readText(node) {
@@ -1992,7 +2192,7 @@ function noteText({ wrap }, text) {
 }
 
 /**
- * Breaks tabs into lines that fit a width, after a barline if there is one. Each
+ * Breaks tabs into lines that fit a width, after a barline if there is one that leaves no more than half of the line empty. Each
  * is { from, to } columns, with first and final for the first and last of all, and
  * whole, the { from, to } of the tab, on the first line of each.
  */
@@ -2001,6 +2201,7 @@ function wrap(tab, widths, available, clef) {
   for (const whole of lines(tab)) {
     let from = whole.from;
     let bar = null; // The last barline on the line so far
+    let upToBar = 0; // How far across that is
     let used = 0;
     const lead = clef + (tab.signature ? SIGNATURE : 0);
     const push = (to) => {
@@ -2012,11 +2213,14 @@ function wrap(tab, widths, available, clef) {
     for (let i = whole.from; i <= whole.to; i++) {
       // Barlines stay with what they close, for which there is always room kept
       if (!tab.columns[i].bar && i > from && lead + used + widths[i] + SLACK > available) {
-        push(bar !== null && bar < i ? bar : i - 1);
+        push(bar !== null && bar < i && (lead + upToBar) * 2 > available ? bar : i - 1);
         for (let k = from; k < i; k++) used += widths[k];
       }
       used += widths[i];
-      if (tab.columns[i].bar) bar = i;
+      if (tab.columns[i].bar) {
+        bar = i;
+        upToBar = used;
+      }
     }
     push(whole.to);
   }

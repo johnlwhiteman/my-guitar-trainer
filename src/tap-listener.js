@@ -1,4 +1,5 @@
 import { openInput } from './devices.js';
+import { hearStream } from './input-level.js';
 
 /** Listens to an input device for claps, knocks and strums. */
 export class TapListener {
@@ -28,7 +29,7 @@ export class TapListener {
     }
     if (run !== this.#run) return null;
 
-    const source = context.createMediaStreamSource(stream);
+    const source = hearStream(context, stream);
     const analyser = new AnalyserNode(context, { fftSize: 2048 });
     const onsets = new AudioWorkletNode(context, 'onsets', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
     onsets.port.onmessage = ({ data }) => {

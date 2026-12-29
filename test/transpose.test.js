@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { movedName } from '../src/chords.js';
-import { newNote, newTab, pitchOf, withCell, withChord } from '../src/tab.js';
+import { newNote, newTab, pitchOf, stringFor, withCell, withChord } from '../src/tab.js';
 import { transposed } from '../src/transpose.js';
 
 const put = (tab, column, string, fret) => withCell(tab, { column, string }, () => newNote(fret));
@@ -30,3 +30,23 @@ test('only the names of chords are moved', () => {
   assert.equal(movedName('C', -1), 'B');
 });
 
+
+test('a transposed chord can still be held', () => {
+  const shapes = [[0, 1, 0, 2, 3, null], [2, 3, 2, 0, null, null], [0, 1, 2, 2, 0, null], [2, 0, 2, 1, 2, null], [0, 0, 1, 2, 2, 0]];
+  for (const frets of [20, 22, 24]) for (const shape of shapes) for (let by = -12; by <= 12; by++) {
+    let tab = { ...newTab('guitar'), frets };
+    shape.forEach((fret, string) => { if (fret !== null) tab = put(tab, 0, string, fret); });
+    const moved = transposed(tab, by);
+    if (!moved) continue;
+    assert.deepEqual(pitches(moved), pitches(tab).map((midi) => midi + by));
+    const pressed = moved.columns[0].cells.flatMap((cell) => (cell?.fret > 0 ? [cell.fret] : []));
+    assert.ok(Math.max(...pressed) - Math.min(...pressed) <= 4, `${shape} by ${by}: ${pressed}`);
+  }
+});
+
+test('a note written beside others is within reach of them', () => {
+  let tab = newTab('guitar');
+  [2, 3, 4, 2, 2].forEach((fret, string) => { tab = put(tab, 0, string, fret); });
+  assert.equal(stringFor(tab, 0, 60), -1); // Only the low E is free, at fret 20
+  assert.equal(stringFor(tab, 0, 43), 5);
+});

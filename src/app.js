@@ -2,6 +2,7 @@ import { fullNoteName, midiToFrequency, noteName, noteOctave } from './notes.js'
 import { INSTRUMENTS, findInstrument, groupTunings, setUp } from './instruments.js';
 import { openHelp } from './help.js';
 import { inputProblem, listDevices, openInput, resolveDevice } from './devices.js';
+import { hearStream, setInputLevel } from './input-level.js';
 import { useBook } from './book-file.js';
 import { ChordView } from './chord-view.js';
 import { TRACKS } from './ear-tracks.js';
@@ -14,12 +15,16 @@ import { Microphone } from './microphone.js';
 import { setUpMute } from './mute.js';
 import { Own } from './own.js';
 import { Player } from './player.js';
+import { wayTo } from './lessons.js';
+import { makePicking, makeStrumming } from './lesson-view.js';
 import { ScalePractice } from './scale-practice.js';
 import { ScaleView } from './scale-view.js';
+import { StrumView } from './strum-view.js';
 import { SongView } from './song-view.js';
 import { SOUNDS, findSound } from './sounds.js';
 import { fromText, isEmpty } from './tab.js';
-import { firstShape } from './chord-ways.js';
+import { firstShape, isTuned } from './chord-ways.js';
+import { chordsIn, findChords } from './chords.js';
 import { StringCycle } from './string-cycle.js';
 import { makeStepper } from './stepper.js';
 import { TabLibrary } from './tab-library.js';
@@ -74,7 +79,7 @@ async function changeSettings(changes) {
 
 const TITLES = {
   tuner: 'Guitar: Tuner', metronome: 'Guitar: Metronome', 'ear-training': 'Guitar: Ear Training Practice',
-  tabs: 'Guitar: Tab Editor', chords: 'Guitar: Chord Editor', tunings: 'Guitar: Tuning Editor', songs: 'Guitar: Song Practice', scales: 'Guitar: Scale Editor', 'scale-practice': 'Guitar: Scale Practice',
+  tabs: 'Guitar: Tab Editor', chords: 'Guitar: Chord Editor', tunings: 'Guitar: Tuning Editor', songs: 'Guitar: Song Practice', scales: 'Guitar: Scale Editor', strumming: 'Guitar: Strum Editor', 'scale-practice': 'Guitar: Scale Practice', fingerpicking: 'Guitar: Fingerpicking Practice', 'strumming-practice': 'Guitar: Strumming Practice',
 };
 
 /** Tells the menu which view is shown. Under a dialog none is, so that all of them can be chosen to go back from there. */
@@ -90,7 +95,7 @@ function show(name) {
   setLive(false);
   const training = name in TRACKS;
   const section = training ? 'ear-training' : name;
-  for (const id of ['home', 'tuner', 'metronome', 'tabs', 'chords', 'tunings', 'songs', 'scales', 'scale-practice', 'ear-training']) $(`view-${id}`).hidden = section !== id;
+  for (const id of ['home', 'tuner', 'metronome', 'tabs', 'chords', 'tunings', 'songs', 'scales', 'strumming', 'scale-practice', 'fingerpicking', 'strumming-practice', 'ear-training']) $(`view-${id}`).hidden = section !== id;
   if (name === 'metronome') metronome.open();
   else metronome.close();
   if (training) {
@@ -107,8 +112,14 @@ function show(name) {
   else songs.close();
   if (name === 'scales') scaleEditor.open();
   else scaleEditor.close();
+  if (name === 'strumming') strumEditor.open();
+  else strumEditor.close();
   if (name === 'scale-practice') scalePractice.open();
   else scalePractice.close();
+  if (name === 'fingerpicking') pickingPractice.open();
+  else pickingPractice.close();
+  if (name === 'strumming-practice') strummingPractice.open();
+  else strummingPractice.close();
   document.title = TITLES[section] ?? 'Guitar';
   if (name !== 'home') prepareOutput();
 }
@@ -126,6 +137,7 @@ function zoom(how) {
   if (view === 'songs') songs.redraw();
   else if (view === 'scales') scaleEditor.redraw();
   else if (view === 'scale-practice') scalePractice.redraw();
+  else if (view === 'fingerpicking') pickingPractice.draw();
 }
 
 /** Does what a button or something in the menu is for. Some come with a value. */
@@ -246,7 +258,7 @@ function setLive(on) {
   if (on) startMicrophone();
   else {
     setMessage(PLAY_A_FRET);
-    if (view === 'tuner') tunerMeter.start(player.output);
+    if (view === 'tuner') tunerMeter.start(player.heard);
   }
 }
 
@@ -359,7 +371,7 @@ $('sound').addEventListener('change', () => { // Choosing a sound plays it
 // focused button or open a list. Enter still does both.
 for (const type of ['keydown', 'keyup']) {
   window.addEventListener(type, (event) => {
-    if (event.code !== 'Space' || event.target.matches?.('input[type="text"], textarea, [contenteditable]') || !['tuner', 'metronome', 'tabs', 'chords', 'songs', 'scales', 'scale-practice'].includes(view) || document.querySelector('dialog[open]')) return;
+    if (event.code !== 'Space' || event.target.matches?.('input[type="text"], textarea, [contenteditable]') || !['tuner', 'metronome', 'tabs', 'chords', 'songs', 'scales', 'strumming', 'scale-practice', 'fingerpicking', 'strumming-practice'].includes(view) || document.querySelector('dialog[open]')) return;
     event.preventDefault();
     event.stopPropagation();
     if (type !== 'keydown' || event.repeat) return;
@@ -368,7 +380,10 @@ for (const type of ['keydown', 'keyup']) {
     else if (view === 'chords') chords.pressSpace();
     else if (view === 'songs') songs.pressSpace();
     else if (view === 'scales') scaleEditor.pressSpace();
+    else if (view === 'strumming') strumEditor.pressSpace();
     else if (view === 'scale-practice') scalePractice.pressSpace();
+    else if (view === 'fingerpicking') pickingPractice.pressSpace();
+    else if (view === 'strumming-practice') strummingPractice.pressSpace();
     else if (!live) startOrStop();
   }, { capture: true });
 }
@@ -485,7 +500,7 @@ let listenRun = 0;
 let page = 'instrument';
 for (const radio of document.getElementsByName('page')) radio.addEventListener('change', () => showPage(radio.value));
 
-const SONG_PARTS = ['beats', 'chords', 'info', 'lyrics', 'score', 'tab', 'text'];
+const SONG_PARTS = ['beats', 'chords', 'info', 'lyrics', 'pima', 'score', 'tab', 'text'];
 for (const [part, other] of [['score', 'tab'], ['tab', 'score']]) { // One of the two is always there
   $(`show-song-${part}`).addEventListener('change', ({ target }) => { if (!target.checked) $(`show-song-${other}`).checked = true; });
 }
@@ -536,6 +551,7 @@ function showTabLook() {
   $('show-beats').checked = settings.beats;
   $('show-chords').checked = settings.tabPictures;
   $('show-lyrics').checked = settings.tabLyrics;
+  $('show-pima').checked = settings.tabPima;
   $('show-tabs').checked = settings.tabStrings;
   $('show-info').checked = settings.tabInfo;
   chooseRadio('labels', settings.labels);
@@ -558,6 +574,20 @@ for (const name of ['hand', 'reversed']) {
 }
 $('input').addEventListener('change', listenToChosenInput);
 $('output').addEventListener('change', useChosenOutput);
+// The levels are heard, and seen, as they are moved
+function showLevels() {
+  for (const kind of ['input', 'output']) $(`${kind}-percent`).textContent = `${$(`${kind}-volume`).value}%`;
+}
+function useLevels(input, output) {
+  setInputLevel(input);
+  player.level = output;
+}
+for (const kind of ['input', 'output']) {
+  $(`${kind}-volume`).addEventListener('input', () => {
+    showLevels();
+    useLevels(Number($('input-volume').value), Number($('output-volume').value));
+  });
+}
 $('test-output').addEventListener('click', () => {
   const { strings } = instrument;
   player.playOnce('test', strings[Math.floor(strings.length / 2)].midi, findSound('string', instrument)).catch((error) => {
@@ -626,12 +656,16 @@ async function openSettings(first = page) {
   showCapo(instrument.capo);
   showFretChoice();
   showTabLook();
+  chooseRadio('song-labels', settings.songBook.labels);
   chooseRadio('song-first', settings.songBook.scoreFirst ? 'score' : 'tab');
   $('song-scroll').checked = settings.songBook.scroll;
   for (const part of SONG_PARTS) $(`show-song-${part}`).checked = settings.songBook[part];
+  $('input-volume').value = settings.inputLevel;
+  $('output-volume').value = settings.outputLevel;
+  showLevels();
   dialog.returnValue = 'cancel'; // What Esc leaves behind
   dialog.showModal();
-  outputMeter.start(player.output);
+  outputMeter.start(player.heard);
   showPage(first);
   useChosenOutput();
 }
@@ -648,7 +682,7 @@ async function listenToChosenInput() {
     }
     const context = new AudioContext();
     const analyser = new AnalyserNode(context, { fftSize: 2048 });
-    context.createMediaStreamSource(stream).connect(analyser);
+    hearStream(context, stream).connect(analyser);
     listening = { stream, context };
     inputMeter.start(analyser);
   } catch (error) {
@@ -681,6 +715,8 @@ $('settings').addEventListener('close', async () => {
     const changes = {
       input: chosenInput(),
       output: chosenOutput(),
+      inputLevel: Number($('input-volume').value),
+      outputLevel: Number($('output-volume').value),
       skin: $('skin').value,
       instrument: id,
       capo: chosenCapo,
@@ -694,11 +730,12 @@ $('settings').addEventListener('close', async () => {
       beats: $('show-beats').checked,
       tabPictures: $('show-chords').checked,
       tabLyrics: $('show-lyrics').checked,
+      tabPima: $('show-pima').checked,
       tabStrings: $('show-tabs').checked || !$('show-score').checked, // One of the two is always there
       tabInfo: $('show-info').checked,
       labels: chosenRadio('labels'),
       tabFormat: $('show-text').checked ? 'text' : 'tab',
-      songBook: { ...settings.songBook, scoreFirst: chosenRadio('song-first') === 'score', scroll: $('song-scroll').checked, ...Object.fromEntries(SONG_PARTS.map((part) => [part, $(`show-song-${part}`).checked])) },
+      songBook: { ...settings.songBook, labels: chosenRadio('song-labels'), scoreFirst: chosenRadio('song-first') === 'score', scroll: $('song-scroll').checked, ...Object.fromEntries(SONG_PARTS.map((part) => [part, $(`show-song-${part}`).checked])) },
     };
     if (id === instrument.id) adjust(changes);
     else change(changes);
@@ -707,12 +744,14 @@ $('settings').addEventListener('close', async () => {
     if (view === 'tunings') tuningEditor.open();
     if (view === 'songs') songs.open();
     if (view === 'scales') scaleEditor.open();
+    if (view === 'strumming') strumEditor.open();
     if (view === 'scale-practice') scalePractice.open();
     if (view === 'tabs') tabs.inputChanged();
   if (view === 'metronome') metronome.inputChanged();
     if (view in TRACKS) earTraining.listen(settings.input);
   }
-  prepareOutput(); // Also puts the old output back after Cancel
+  useLevels(settings.inputLevel, settings.outputLevel); // Also puts them back after Cancel, like the output
+  prepareOutput();
 });
 
 // A device was plugged in or removed
@@ -733,6 +772,7 @@ navigator.mediaDevices.addEventListener('devicechange', async () => {
 });
 
 setUpMute();
+useLevels(settings.inputLevel, settings.outputLevel);
 showInstrument();
 $('sound').value = sound().id;
 setLive(false);
@@ -761,7 +801,7 @@ const tabs = new TabsView(player, {
   setLook: (changes) => changeSettings(changes),
   sound: () => findSound('string', instrument),
   look: () => ({
-    beats: settings.beats, chords: settings.tabPictures, info: settings.tabInfo, lyrics: settings.tabLyrics, score: settings.score, strings: settings.tabStrings, leftHanded: settings.leftHanded, labels: settings.labels, format: settings.tabFormat, size: settings.tabSize, font: settings.tabFont, fontName: settings.tabFontName,
+    beats: settings.beats, chords: settings.tabPictures, info: settings.tabInfo, lyrics: settings.tabLyrics, pima: settings.tabPima, score: settings.score, strings: settings.tabStrings, leftHanded: settings.leftHanded, labels: settings.labels, format: settings.tabFormat, size: settings.tabSize, font: settings.tabFont, fontName: settings.tabFontName,
   }),
   setCapo: (capo) => adjust({ capo }),
   ownChords: () => own.chords(instrument.id).map(({ name }) => name),
@@ -822,7 +862,7 @@ const songs = new SongView(player, {
   tuningOptions,
   soundOf: ({ instrument: id, tuning }, genre) => findSound('string', setUp(findInstrument(id), tuning, songMaterial(id, genre))),
   tabs: () => [
-    ...(settings.tabs[instrument.id] && !isEmpty(fromText(settings.tabs[instrument.id])) ? [{ name: `In the Tab Editor Now: ${settings.tabNames[instrument.id] ?? 'Untitled'}`, text: settings.tabs[instrument.id] }] : []),
+    ...(settings.tabs[instrument.id] && !isEmpty(fromText(settings.tabs[instrument.id])) ? [{ name: `In the Tab Editor Now: ${settings.tabNames[instrument.id] ?? 'Untitled'}`, label: settings.tabNames[instrument.id] ?? '', text: settings.tabs[instrument.id] }] : []),
     ...library.tabs,
   ],
   look: () => ({ leftHanded: settings.leftHanded, labels: settings.labels, skin: settings.skin, reversed: settings.reversed, fontName: settings.tabFontName }),
@@ -865,7 +905,69 @@ const scalePractice = new ScalePractice(player, {
   zoom: () => zoomOf('scale-practice'),
 });
 
-for (const name of ['chords', 'tunings', 'songs', 'scales', 'scale-practice']) showZoom(name);
+const USUAL_CHORD = 'G'; // To hear strums on
+const NONE_OWN = { chords: () => [] }; // For lessons, which have the usual chords
+const strumming = {
+  chosen: () => settings.strumming,
+  choose: (changes) => changeSettings({ strumming: { ...settings.strumming, ...changes } }),
+  /** Lists the instruments, each kind of guitar by itself, and shows which is chosen. */
+  showInstruments: (list) => {
+    $(list).replaceChildren(...INSTRUMENTS.flatMap(({ id, name, materials }) => materials.map(({ id: material, type }) => new Option(type ? `${type} ${name}` : name, `${id}:${material}`))));
+    const { id, material } = strumBoard();
+    $(list).value = `${id}:${material}`;
+  },
+};
+
+/** What strums are played on: the instrument chosen for them, or else the one in use. In standard tuning for the lessons, and otherwise as it is tuned. */
+function strumBoard(isLesson = false) {
+  const [id, material] = settings.strumming.instrument.split(':');
+  const base = findInstrument(id || instrument.id);
+  return setUp(base, isLesson ? 'standard' : settings.tunings[base.id], material ?? settings.materials[base.id], isLesson ? 0 : settings.capo, fretsOf(base));
+}
+
+const strumEditor = new StrumView(player, {
+  own,
+  ...strumming,
+  chords: () => ({ own: own.chords(strumBoard().id).filter((saved) => isTuned(saved, strumBoard())).map(({ name }) => name), basic: chordsIn('basic').map(({ name }) => name), usual: USUAL_CHORD }),
+  find: (text) => {
+    const [chord] = text ? findChords(text) : [];
+    return chord && firstShape(chord.name, strumBoard(), own) ? chord.name : null;
+  },
+  midisOf: (name) => (firstShape(name, strumBoard(), own) ?? firstShape(USUAL_CHORD, strumBoard(), own)).way.midis,
+  sound: () => findSound('string', strumBoard()),
+  metronome: {
+    load: () => settings.playerMetronome,
+    save: (playerMetronome) => changeSettings({ playerMetronome }),
+  },
+  wait: playerWait,
+});
+
+/** What the lessons have in common, kept in the settings under name. They are for a guitar in standard tuning. */
+const lessonStore = (name) => ({
+  chosen: () => settings[name],
+  choose: (changes) => changeSettings({ [name]: { ...settings[name], ...changes } }),
+  sound: () => findSound('string', songGuitar()),
+  metronome: {
+    load: () => settings.playerMetronome,
+    save: (playerMetronome) => changeSettings({ playerMetronome }),
+  },
+  wait: playerWait,
+});
+
+const pickingPractice = makePicking(player, { ...lessonStore('picking'), zoom: () => zoomOf('fingerpicking') });
+const strummingPractice = makeStrumming(player, {
+  ...lessonStore('strumLessons'),
+  strumming,
+  sound: () => findSound('string', strumBoard(true)),
+  wayOf: (name) => {
+    const ready = strumBoard(true);
+    if (ready.id !== 'guitar') return firstShape(name, ready, NONE_OWN).way;
+    const way = wayTo(name);
+    return { ...way, midis: way.frets.map((fret, string) => (fret === null ? null : ready.strings[string].midi + fret)) };
+  },
+});
+
+for (const name of ['chords', 'tunings', 'songs', 'scales', 'strumming', 'scale-practice', 'fingerpicking', 'strumming-practice']) showZoom(name);
 
 // Back to where it was, if another book has been opened
 const before = sessionStorage.getItem('view');

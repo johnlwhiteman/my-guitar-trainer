@@ -2,6 +2,7 @@ import { detectPitch } from './pitch.js';
 import { frequencyToMidi, midiToFrequency } from './notes.js';
 import { lowestNote } from './instruments.js';
 import { openInput } from './devices.js';
+import { hearStream } from './input-level.js';
 import { Steady } from './steady.js';
 
 const SAMPLES = 4096;
@@ -52,7 +53,7 @@ export class Microphone {
     const { minHz, sampleRate } = listeningFor(instrument);
     this.#context = new AudioContext({ sampleRate });
     const analyser = new AnalyserNode(this.#context, { fftSize: SAMPLES });
-    this.#context.createMediaStreamSource(stream).connect(analyser);
+    hearStream(this.#context, stream).connect(analyser);
     this.#analyser = analyser;
 
     const samples = new Float32Array(SAMPLES);

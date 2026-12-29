@@ -5,33 +5,52 @@ import { Fingering } from './fingering.js';
 import { moveKey } from './key.js';
 import { lastFret, pitchOf, tabInstrument } from './tab.js';
 
+const REACH = 4; // Frets from the first finger to the last
+
+/** How far apart the fingers are for what is played at once. */
+const spreadOf = (cells) => {
+  const frets = cells.flatMap((cell) => (cell?.fret > 0 ? [cell.fret] : []));
+  return frets.length ? Math.max(...frets) - Math.min(...frets) : 0;
+};
+
+/** The notes of a column, each where frets says that it is played. midiOf(cell, string) is how one sounds, and open how the strings do. */
+function placed(cells, frets, midiOf, open) {
+  const left = cells.flatMap((cell, string) => (typeof cell?.fret === 'number' ? [{ cell, midi: midiOf(cell, string) }] : [])); // From the highest, so that each keeps what is written with it
+  const found = frets.map((fret, string) => {
+    if (fret === null) return null;
+    const [{ cell }] = left.splice(left.findIndex(({ midi }) => midi === open[string] + fret), 1);
+    return { ...cell, fret, ...(cell.wrap === '<' ? { wrap: '' } : {}) }; // A harmonic is only where it was
+  });
+  cells.forEach((cell, string) => { if (cell && typeof cell.fret !== 'number' && !found[string]) found[string] = cell; });
+  return found;
+}
+
 /**
  * The tab with every note some semitones higher, or lower if less than 0, or null if the
- * instrument has no such notes. Notes stay on their strings where they can.
+ * instrument has no such notes, or no hand could play them. Notes stay on their strings where they can.
  */
 export function transposed(tab, semitones) {
-  const { strings } = tabInstrument(tab);
+  const ready = tabInstrument(tab);
   const last = lastFret(tab);
-  const within = (fret) => fret >= 0 && fret <= last;
-  const columns = [];
-  for (const column of tab.columns) {
-    if (column.bar) {
-      columns.push(column);
-      continue;
-    }
-    const notes = column.cells.map((cell) => (typeof cell?.fret === 'number' ? { ...cell, fret: cell.fret + semitones } : cell));
-    const cells = notes.map((cell) => (typeof cell?.fret !== 'number' || within(cell.fret) ? cell : null));
-    for (const [from, cell] of notes.entries()) {
-      if (typeof cell?.fret !== 'number' || within(cell.fret)) continue;
-      // To the nearest string that is free and has it
-      const [to] = strings.map((_, string) => string)
-        .filter((string) => !cells[string] && within(cell.fret + strings[from].midi - strings[string].midi))
-        .sort((a, b) => Math.abs(a - from) - Math.abs(b - from));
-      if (to === undefined) return null;
-      cells[to] = { ...cell, fret: cell.fret + strings[from].midi - strings[to].midi };
-    }
-    columns.push({ ...column, cells, ...(column.chord ? { chord: movedName(column.chord, semitones) } : {}) });
+  const moved = tab.columns.map(({ cells }) => cells?.map((cell) => (typeof cell?.fret === 'number' ? { ...cell, fret: cell.fret + semitones } : cell)));
+  const midiOf = ({ fret }, string) => pitchOf(tab, { fret, wrap: '' }, string);
+  // Some would be past an end of their string, or too far from an open one that no longer is
+  const isBroken = moved.map((cells, i) => Boolean(cells) && (
+    cells.some((cell) => typeof cell?.fret === 'number' && (cell.fret < 0 || cell.fret > last)) || spreadOf(cells) > Math.max(REACH, spreadOf(tab.columns[i].cells))));
+  const found = new Map();
+  if (isBroken.includes(true)) {
+    const events = moved.flatMap((cells, time) => {
+      const midis = (cells ?? []).flatMap((cell, string) => (typeof cell?.fret === 'number' ? [midiOf(cell, string)] : []));
+      return midis.length ? [{ time, midis }] : [];
+    });
+    for (const { time, frets } of new Fingering(ready).finger(events, true)) found.set(time, frets);
+    if (isBroken.some((broken, time) => broken && !found.has(time))) return null;
   }
+  const open = ready.strings.map((_, string) => midiOf({ fret: 0 }, string));
+  const columns = tab.columns.map((column, i) => (column.bar ? column : {
+    ...column, cells: isBroken[i] ? placed(moved[i], found.get(i), midiOf, open) : moved[i],
+    ...(column.chord ? { chord: movedName(column.chord, semitones) } : {}),
+  }));
   return { ...tab, columns, key: moveKey(tab.key, semitones) };
 }
 
@@ -52,15 +71,7 @@ export function refretted(tab, { tuning, capo }) {
     if (column.bar) return column;
     const frets = found.get(time);
     if (!frets) return column;
-    // From the highest, so that each keeps what is written with it
-    const open = tabInstrument(after).strings.map(({ midi }) => midi + capo);
-    const left = column.cells.flatMap((cell, string) => (typeof cell?.fret === 'number' ? [{ cell, midi: pitchOf(tab, cell, string) }] : []));
-    const cells = frets.map((fret, string) => {
-      if (fret === null) return null;
-      const [{ cell }] = left.splice(left.findIndex(({ midi }) => midi === open[string] + fret), 1);
-      return { ...cell, fret, ...(cell.wrap === '<' ? { wrap: '' } : {}) }; // A harmonic is only where it was
-    });
-    column.cells.forEach((cell, string) => { if (cell && typeof cell.fret !== 'number' && !cells[string]) cells[string] = cell; });
+    const cells = placed(column.cells, frets, (cell, string) => pitchOf(tab, cell, string), tabInstrument(after).strings.map(({ midi }) => midi + capo));
     return { ...column, cells };
   });
   return { ...after, columns };

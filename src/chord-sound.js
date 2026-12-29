@@ -12,6 +12,7 @@ export class ChordSound {
   #player;
   #sound;
   #onProblem;
+  #onStrings = () => {}; // For what is played now
   #run = 0; // Goes up with everything that is played, so that what was playing can tell
 
   /** sound() is what to play with, and onProblem(message) is told if it cannot be. */
@@ -23,17 +24,21 @@ export class ChordSound {
 
   stop() {
     this.#run++;
+    this.#onStrings([]);
     this.#player.stop();
   }
 
   /** Nothing more is played, but what sounds goes on. */
   forget() {
     this.#run++;
+    this.#onStrings([]);
   }
 
-  /** Strums a chord, its notes given by string. arpeggio also plays them one at a time after that, and strums it again. */
-  async play(midis, arpeggio = true) {
+  /** Strums a chord, its notes given by string. arpeggio also plays them one at a time after that, and strums it again. onStrings is told which strings are heard. */
+  async play(midis, arpeggio = true, onStrings = () => {}) {
     const run = ++this.#run;
+    this.#onStrings([]);
+    this.#onStrings = onStrings;
     this.#player.stop();
     try {
       const sound = this.#sound();
@@ -44,19 +49,32 @@ export class ChordSound {
       const { context } = this.#player;
       let next = context.currentTime + 0.03;
       this.#player.strum(notes, sound, next, RING);
-      if (!arpeggio) return;
+      const all = notes.map(({ string }) => string);
+      onStrings(all);
       next += PAUSE;
       const due = () => new Promise((resolve) => { setTimeout(resolve, Math.max(0, next - AHEAD - context.currentTime) * 1000); });
+      if (!arpeggio) {
+        await due();
+        if (run === this.#run) onStrings([]);
+        return;
+      }
       for (const note of [...notes, ...notes.toReversed().slice(1)]) {
         await due();
         if (run !== this.#run) return;
         this.#player.pluck(note, sound, next, RING, notes.indexOf(note) / Math.max(1, notes.length - 1));
+        onStrings([note.string]);
         next += NEXT;
       }
       next += LAST;
       await due();
-      if (run === this.#run) this.#player.strum(notes, sound, next, RING);
+      if (run !== this.#run) return;
+      this.#player.strum(notes, sound, next, RING);
+      onStrings(all);
+      next += PAUSE;
+      await due();
+      if (run === this.#run) onStrings([]);
     } catch (error) {
+      onStrings([]);
       this.#onProblem(`The recording could not be played: ${error.message}`);
     }
   }

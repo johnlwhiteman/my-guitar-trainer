@@ -1,10 +1,11 @@
 // Draws a whole tab in lines, with a score under each if wanted, to be looked at and
 // clicked on. The tab editor has its own, larger, way of doing it.
 
+import { spelled } from './key.js';
 import { score } from './score.js';
 import { SPACE, digit, drawScore, keyWidth } from './score-view.js';
 import { svg } from './svg.js';
-import { FINGERS, HIDDEN } from './tab.js';
+import { FINGERS, HIDDEN, pitchOf, tabInstrument } from './tab.js';
 import { beatMarks } from './tab-time.js';
 
 const [CLEF, SIGNATURE, COLUMN, BAR, END] = [36, 24, 28, 12, 14]; // Widths
@@ -17,6 +18,9 @@ export const TINY = { wide: 40, high: 44 }; // A small picture of a chord
 const BEATS = 12; // How long the lines for beats are
 const ROW_OVER = 18; // Room for another row over the strings
 const WORDS = '15px Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif'; // Also in style.css
+const NAMED = 36; // The least that a column is wide with names of notes after its numbers
+/** What can be on the strings. */
+export const LABELS = { frets: 'Numbers', notes: 'Notes', both: 'Both' };
 const SIGNS = { n: '⊓', PM: 'P.M.' }; // Where not as they are kept
 const STROKES = { D: '\uE610', U: '\uE612' }; // In the Bravura font
 
@@ -27,6 +31,12 @@ export function widthOf(text, font) {
   ruler ??= pen();
   ruler.font = font;
   return ruler.measureText(text).width;
+}
+
+/** Returns a function that names a note of a tab, given its cell and string, or gives '' for one that is muted. */
+export function namesOn(tab) {
+  const { flats } = tabInstrument(tab);
+  return (cell, string) => (cell.fret === 'x' ? '' : spelled(pitchOf(tab, cell, string), tab.key, flats));
 }
 
 /** The width of every column, wider where the words under it, or small pictures of chords over it, need more room before the next one. */
@@ -50,8 +60,8 @@ export function spread(columns, widths, needs) {
 }
 
 /**
- * Draws a tab in lines that begin where its own do, or earlier where there is no more room. labelOf(cell, string)
- * is what to write for a note. scored is whether there is a score under it, and tabbed whether there is a tab, which
+ * Draws a tab in lines that begin where its own do, or earlier where there is no more room. labelOf(shown, cell)
+ * is what to write for a note, shown being its cell with what is to be there as fret, which is all there is by default, and labels one of LABELS. scored is whether there is a score under it, and tabbed whether there is a tab, which
  * there is unless it is false. scoreFirst puts the score over the tab, and level makes the scores of all lines equally high. worded shows the syllables that columns have in word, fingered their fingers, and counted the beats, as lines over them.
  * strokes has lists of { at, sign } by column: strokes of a strum, each so far through it.
  * wayOf(chord) is how to play a chord, for a small picture of that under its name, if they are wanted. column is how wide a
@@ -59,11 +69,12 @@ export function spread(columns, widths, needs) {
  * x(column), y(string), edges, width }: the columns on each, its element, the picture of the strings in it, and
  * where things are in that.
  */
-export function drawTabLines(tab, { width, scored, tabbed = true, worded = false, fingered = false, counted = false, scoreFirst = false, level = false, strokes = null, wayOf = null, column = COLUMN, even = false, labelOf }) {
+export function drawTabLines(tab, { width, scored, tabbed = true, worded = false, fingered = false, counted = false, scoreFirst = false, level = false, strokes = null, wayOf = null, column = COLUMN, even = false, labels = 'frets', labelOf = ({ fret }) => fret }) {
   const lead = CLEF + (scored ? keyWidth(tab) : 0) + (tab.signature ? SIGNATURE : 0);
   const music = scored ? score(tab) : null;
-  const widths = widthsOf(tab, column, worded, wayOf);
-  const fits = (from, to) => widths.slice(from, to + 1).reduce((sum, wide) => sum + wide, lead + END) <= width;
+  const widths = widthsOf(tab, labels === 'both' ? Math.max(column, NAMED) : column, worded, wayOf);
+  const nameOf = labels === 'frets' ? null : namesOn(tab);
+  const fits = (from, to, times = 1) => widths.slice(from, to + 1).reduce((sum, wide) => sum + wide, lead + END) * times <= width;
   const lines = [];
   const fill = (from, end) => {
     if (even && !fits(from, end)) {
@@ -82,7 +93,7 @@ export function drawTabLines(tab, { width, scored, tabbed = true, worded = false
         to++;
         if (tab.columns[to].bar) bar = to;
       }
-      if (to < end && bar !== null) to = bar;
+      if (to < end && bar !== null && !fits(from, bar, 2)) to = bar; // Unless that would leave most of the line empty
       lines.push({ from, to });
       from = to + 1;
     }
@@ -91,7 +102,7 @@ export function drawTabLines(tab, { width, scored, tabbed = true, worded = false
   const beats = counted && tab.signature ? beatMarks(tab) : null;
   const rows = { beats: beats ? BEATS : 0, tiny: wayOf && tab.columns.some(({ chord }) => chord) ? TINY.high : 0, strokes: strokes ? ROW_OVER : 0, fingers: fingered && tabbed && tab.columns.some(({ above }) => above?.length) ? ROW_OVER : 0 };
   const draw = (extent) => lines.map((line, i) => drawLine(tab, line, {
-    lead, music, labelOf, widths, tabbed, scoreFirst, worded, strokes, beats, wayOf, rows, extent, signature: i === 0 ? tab.signature : '', final: i === lines.length - 1,
+    lead, music, labelOf, labels, nameOf, widths, tabbed, scoreFirst, worded, strokes, beats, wayOf, rows, extent, signature: i === 0 ? tab.signature : '', final: i === lines.length - 1,
   }));
   const drawn = draw(null);
   if (!level || !music || lines.length < 2) return drawn;
@@ -120,7 +131,7 @@ export function drawTiny({ frets, first }, left, top) {
   return svg('g', { class: 'tiny' }, ...parts);
 }
 
-function drawLine(tab, { from, to }, { lead, music, labelOf, widths, tabbed, scoreFirst, worded, strokes, beats, wayOf, rows, extent, signature, final }) {
+function drawLine(tab, { from, to }, { lead, music, labelOf, labels, nameOf, widths, tabbed, scoreFirst, worded, strokes, beats, wayOf, rows, extent, signature, final }) {
   const columns = tab.columns.slice(from, to + 1);
   const strings = tab.columns.find(({ cells }) => cells).cells.length;
   const edges = [lead];
@@ -180,9 +191,12 @@ function drawLine(tab, { from, to }, { lead, music, labelOf, widths, tabbed, sco
     if (tabbed) {
       cells.forEach((cell, string) => {
         if (!cell) return;
-        const label = String(labelOf(cell, string));
+        const name = nameOf?.(cell, string) ?? '';
+        const label = String(labelOf(labels === 'notes' && name ? { ...cell, fret: name } : cell, cell));
         const room = label.length * 8 + 5;
-        parts.push(svg('rect', { class: 'gap', x: x - room / 2, y: y(string) - 7, width: room, height: 14 }), svg('text', { x, y: y(string) + 1 }, label));
+        const after = labels === 'both' ? name : '';
+        parts.push(svg('rect', { class: 'gap', x: x - room / 2, y: y(string) - 7, width: room + after.length * 7, height: 14 }), svg('text', { x, y: y(string) + 1 }, label));
+        if (after) parts.push(svg('text', { class: 'named', x: x + room / 2 - 1, y: y(string) + 2 }, after));
       });
     }
   });

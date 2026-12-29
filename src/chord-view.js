@@ -3,16 +3,18 @@
 
 import { ask } from './ask.js';
 import { ChordMaker } from './chord-maker.js';
-import { drawShape } from './chord-shape.js';
+import { shapeAt, shapeKey, waysOf } from './arrange.js';
+import { drawShape, lightUp } from './chord-shape.js';
 import { ChordSound } from './chord-sound.js';
-import { neckOf, ownChord, raisedWay } from './chord-ways.js';
+import { neckOf, ownChord } from './chord-ways.js';
 import { CATEGORIES, ROOTS, chordsIn, findChords, nameNotes, raised } from './chords.js';
 import { INSTRUMENTS, learnTuning } from './instruments.js';
 import { say } from './notice.js';
+import { styleOf } from './styles.js';
 import { CHORD_NAME, cleanName } from './own.js';
 import { makeStepper } from './stepper.js';
 import { fillList, picture, setUpIcons, setUpName } from './toolbar.js';
-import { findVoicings } from './voicings.js';
+import { findTriads, findVoicings } from './voicings.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -27,9 +29,10 @@ export class ChordView {
   #chord = null;
   #ways = [];
   #known = { key: '', ways: new Map() }; // The ways to play chords that were found before, with one tuning
+  #three = false; // Whether to show triads with only their three notes
   #fits = undefined; // Which ways to show, if what is looked for is about how it is played
-  #sounding = null; // The chord that it is with the capo
   #at = 0; // The way chosen
+  #style = 'usual'; // The kind of way that was clicked last, one of STYLES. A capo leaves it
   #showCapo;
   #moved = 0; // Half steps that it has been transposed by
   #showMoved;
@@ -115,7 +118,9 @@ export class ChordView {
 
   /** Plays the way chosen. */
   pressSpace() {
-    if (this.#way) this.#sound.play(this.#way.midis);
+    if (!this.#way) return;
+    const shape = $('chord-ways').querySelectorAll('.way-pick .shape')[this.#at];
+    this.#sound.play(this.#way.midis, true, (strings) => lightUp(shape, strings));
   }
 
   async #choose(changes) {
@@ -123,9 +128,21 @@ export class ChordView {
       this.#showBoard();
       return;
     }
-    const at = 'capo' in changes ? this.#at : 0; // The shapes are the same with any capo
+    this.#sound.stop();
+    const before = this.#way;
     this.#store.choose(changes);
-    this.refresh(at);
+    this.refresh(0);
+    if (!('capo' in changes) || !this.#chord || this.#chord.way || !this.#ways.length) return;
+    // The chord stays, held in the same kind of way from there
+    const same = this.#three ? this.#ways.findIndex(({ midis }) => midis.every((midi, i) => (midi === null ? before.midis[i] === null : before.midis[i] !== null && (midi - before.midis[i]) % 12 === 0))) : -1;
+    if (same >= 0) {
+      this.#pick(same);
+      $('chord-ways').children[same].scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const like = shapeKey(shapeAt(this.#chord.name, 0, neckOf(this.#store.board().ready), this.#style));
+    this.#pick(Math.max(0, this.#ways.findIndex((way) => shapeKey(way) === like)));
+    $('chord-ways').children[this.#at].scrollIntoView({ block: 'nearest' });
   }
 
   #showBoard() {
@@ -148,17 +165,18 @@ export class ChordView {
   /** Every way to play a chord from the library, of those that the category is about, or only those that fit. */
   #waysOf(chord, fits = this.#fits) {
     const { ready } = this.#store.board();
-    const frets = ready.frets - ready.capo;
-    const key = `${ready.id} ${ready.strings.map(({ midi }) => midi)} ${frets}`;
+    const neck = neckOf(ready); // Chords are called as they sound there
+    const key = `${ready.id} ${neck.strings.map(({ midi }) => midi)} ${neck.frets}`;
     if (this.#known.key !== key) this.#known = { key, ways: new Map() };
     const { ways } = this.#known;
-    if (!ways.has(chord.id)) ways.set(chord.id, findVoicings(chord, { strings: ready.strings, frets }));
+    if (!ways.has(chord.id)) ways.set(chord.id, findVoicings(chord, neck));
     return fits ? ways.get(chord.id).filter(fits) : ways.get(chord.id);
   }
 
   #inCategory(id, root) {
-    const { fits } = CATEGORIES.find((category) => category.id === id);
+    const { fits, three = false } = CATEGORIES.find((category) => category.id === id);
     this.#fits = fits;
+    this.#three = three;
     const chords = chordsIn(id, root);
     return fits ? chords.filter((chord) => this.#waysOf(chord, fits).length) : chords;
   }
@@ -167,10 +185,11 @@ export class ChordView {
     const typed = $('chord-search').value.trim();
     const category = $('chord-category').value;
     this.#fits = undefined;
+    this.#three = false;
     const own = this.#ownList(typed);
     if (category === OWN) return own;
     if (!typed) return this.#inCategory(category, this.#root);
-    const { kinds, fits } = CATEGORIES.find(({ id }) => id === category);
+    const { kinds, fits, three = false } = CATEGORIES.find(({ id }) => id === category);
     const found = findChords(typed);
     if (!found.length && !own.length) {
       // Perhaps what was typed is a kind to look for, such as triads
@@ -179,6 +198,7 @@ export class ChordView {
       if ('my custom chords'.split(' ').some((word) => word.startsWith(typed.toLowerCase()))) return this.#ownList('');
     }
     this.#fits = fits;
+    this.#three = three;
     if (fits) return found.filter((chord) => this.#waysOf(chord, fits).length);
     if (category === 'slash') return found[0]?.bass != null ? found : chordsIn('slash', found[0]?.tonic ?? null).filter(({ name }) => plain(name).startsWith(plain(typed)));
     return [...(category === 'all' ? own : []), ...found.filter(({ kind }) => !kinds || kinds.includes(kind))];
@@ -233,16 +253,18 @@ export class ChordView {
       }
       chord = ownChord(chord.saved, this.#store.board().ready);
     }
-    if (chord?.draft || chord?.name !== this.#chord?.name || Boolean(chord?.saved) !== Boolean(this.#chord?.saved)) this.#moved = 0;
+    if (chord?.draft || chord?.name !== this.#chord?.name || Boolean(chord?.saved) !== Boolean(this.#chord?.saved)) {
+      this.#moved = 0;
+      this.#style = 'usual';
+    }
     const typed = this.#chord?.draft && chord?.draft ? $('chord-name').value : null; // It may have been given another name
     this.#chord = chord;
     for (const [{ name, saved }, button] of this.#buttons) button.setAttribute('aria-pressed', String(name === chord?.name && Boolean(saved) === Boolean(chord.saved)));
     const { ready } = this.#store.board();
-    this.#sounding = chord && !chord.way ? raised(chord, ready.capo) : chord;
     this.#showName();
     if (typed !== null) $('chord-name').value = typed;
     this.#at = 0;
-    this.#ways = !chord ? [] : chord.way ? [chord.way] : this.#waysOf(chord).map((way) => raisedWay(way, ready.capo));
+    this.#ways = !chord ? [] : chord.way ? [chord.way] : this.#three && chord.steps.length === 3 ? findTriads(chord, neckOf(ready)) : waysOf(chord.name, neckOf(ready)).filter(this.#fits ?? (() => true));
     $('chord-ways').scrollTop = 0;
     $('chord-ways').replaceChildren(...this.#ways.map((way, i) => this.#drawWay(chord, way, i)));
     if (!this.#ways.length) $('chord-ways').append(Object.assign(document.createElement('p'), { className: 'chord-none', textContent: this.#whyNone(chord) }));
@@ -261,8 +283,7 @@ export class ChordView {
   /** The chord shown as one in the library, or null for one of the user's own that has no other name. */
   get #inLibrary() {
     if (!this.#chord?.saved) return this.#chord;
-    const { capo } = this.#store.board().ready;
-    return nameNotes(this.#way.midis.filter((midi) => midi !== null).map((midi) => midi - capo));
+    return nameNotes(this.#way.midis.filter((midi) => midi !== null));
   }
 
   /** Goes to the same kind of chord, moved half steps from where it began, played as near to the same way as can be. */
@@ -312,9 +333,10 @@ export class ChordView {
     const choose = ({ detail }) => {
       if (detail > 1) return; // It plays from the first click of two
       this.#pick(i);
+      this.#style = styleOf(way);
       this.pressSpace();
     };
-    const pick = button('way-pick', '', choose, drawShape(this.#sounding, way, this.#store.look().leftHanded));
+    const pick = button('way-pick', '', choose, drawShape(chord, way, this.#store.look().leftHanded));
     pick.setAttribute('aria-label', `${chord.name}, ${[...way.frets].reverse().map((fret) => fret ?? 'x').join(' ')}`);
     box.append(pick);
     const tools = Object.assign(document.createElement('div'), { className: 'way-tools' });
@@ -330,7 +352,7 @@ export class ChordView {
   #edit() {
     const { name, way } = this.#chord;
     this.#editing = { chord: this.#chord, way: this.#way };
-    this.#maker.open(`Edit ${name}`, neckOf(this.#store.board().ready), { shape: this.#way, name: way ? this.#typedName || name : '', tonic: this.#sounding.tonic });
+    this.#maker.open(`Edit ${name}`, neckOf(this.#store.board().ready), { shape: this.#way, name: way ? this.#typedName || name : '', tonic: this.#chord.tonic });
   }
 
   // ---------- The user's own ----------
@@ -378,7 +400,7 @@ export class ChordView {
     const { chord: before, way } = this.#editing ?? {};
     const same = (a, b) => String(a) === String(b);
     const isOwn = Boolean(before?.way);
-    if (before && same(frets, way.frets) && same(fingers, way.fingers) && tonic === this.#sounding.tonic && (!isOwn || name === this.#typedName)) return;
+    if (before && same(frets, way.frets) && same(fingers, way.fingers) && tonic === this.#chord.tonic && (!isOwn || name === this.#typedName)) return;
     const { name: tuned, notes } = ready.tunings.find(({ id }) => id === ready.tuning);
     const made = { instrument: ready.id, name: cleanName(name, CHORD_NAME), tuning: { name: tuned, notes }, frets, fingers, tonic: (tonic - ready.capo + 12) % 12 };
     const saved = before?.saved ?? null;
@@ -424,7 +446,7 @@ export class ChordView {
     const { name: tuned, notes } = ready.tunings.find(({ id }) => id === ready.tuning);
     const { frets, fingers } = this.#way;
     const chord = draft ? { ...draft.made, name }
-      : { instrument: ready.id, name, tuning: { name: tuned, notes }, frets, fingers, tonic: (this.#sounding.tonic - ready.capo + 12) % 12 };
+      : { instrument: ready.id, name, tuning: { name: tuned, notes }, frets, fingers, tonic: (this.#chord.tonic - ready.capo + 12) % 12 };
     const { own } = this.#store;
     if (name.toLowerCase() !== saved?.name.toLowerCase() && own.hasChord(chord) && !await this.#mayReplace(name)) return false;
     if (saved) await own.renameChord(saved, chord);

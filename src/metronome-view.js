@@ -176,7 +176,11 @@ export class MetronomeView {
       this.#beatShown = beat;
       [...$('beats').children].forEach((button, i) => button.classList.toggle('now', i === beat));
     }
-    $('metronome-start').textContent = running ? 'Stop' : 'Start';
+    const [name, picture] = running ? ['Stop', 'M5 5H19V19H5Z'] : ['Start', 'M6 4L20 12L6 20Z'];
+    if ($('metronome-start').textContent !== name) {
+      $('metronome-start').querySelector('span').textContent = name;
+      $('metronome-start').querySelector('path').setAttribute('d', picture);
+    }
     if (running) this.#frame = requestAnimationFrame(this.#draw);
   };
 

@@ -90,6 +90,38 @@ export function findVoicings(chord, { strings, frets: last, fits = () => true, a
   return climb([...best.values()]).map(({ frets, fingers, barres, first, midis }) => ({ frets, fingers, barres, first, midis }));
 }
 
+/**
+ * The ways to play a chord of three notes with each of them once, on three strings next to each other: the lowest of
+ * every inversion there, from the thickest strings to the thinnest. They are as from findVoicings().
+ */
+export function findTriads({ steps, tonic }, { strings, frets: last }) {
+  const found = [];
+  for (let high = strings.length - 3; high >= 0; high--) {
+    const some = [high, high + 1, high + 2];
+    const ways = new Map(); // By the note on the thickest of them
+    for (const a of steps) for (const b of steps) for (const c of steps) {
+      if (new Set([a, b, c]).size < 3) continue;
+      const lowest = [a, b, c].map((step, i) => (((tonic + step - strings[some[i]].midi) % 12) + 12) % 12);
+      for (const more of Array.from({ length: 27 }, (_, i) => [i % 3, Math.floor(i / 3) % 3, Math.floor(i / 9)])) {
+        const three = lowest.map((fret, i) => fret + 12 * more[i]);
+        const pressed = three.filter((fret) => fret > 0);
+        const first = pressed.length ? Math.min(...pressed) : 0;
+        const midis = three.map((fret, i) => strings[some[i]].midi + fret);
+        if (Math.max(...three) > last || (pressed.length && Math.max(...pressed) - first > REACH)) continue;
+        if (three.includes(0) && Math.max(...three) > OPEN_LAST) continue;
+        if (Math.max(...midis) - Math.min(...midis) >= 12) continue; // As close together as they can be
+        const place = Math.max(...three);
+        if (place >= (ways.get(c)?.place ?? Infinity)) continue;
+        const all = (values) => strings.map((_, string) => (some.includes(string) ? values[string - high] : null));
+        const hand = findFingers(all(three));
+        if (hand) ways.set(c, { place, way: { frets: all(three), fingers: hand.fingers, barres: hand.barres, first, midis: all(midis) } });
+      }
+    }
+    found.push(...[...ways.values()].sort((x, y) => x.place - y.place).map(({ way }) => way));
+  }
+  return found;
+}
+
 /** Of all ways, the best row of them in which each is no lower than the last, on the neck and in sound. */
 function climb(all) {
   const isOpen = ({ frets }) => (frets.includes(0) ? 0 : 1);

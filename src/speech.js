@@ -2,6 +2,7 @@
 // sent anywhere.
 
 import { openInput } from './devices.js';
+import { hearStream } from './input-level.js';
 import { createVoskClient } from './vendor/vosk/vosk.js';
 
 const RATE = 16000; // What the recogniser was trained on
@@ -97,7 +98,7 @@ export class WordListener {
       this.#given += data.length / RATE;
       recognizer.acceptWaveformFloat(data, RATE);
     };
-    const source = context.createMediaStreamSource(stream);
+    const source = hearStream(context, stream);
     this.#analyser = new AnalyserNode(context, { fftSize: 2048 });
     source.connect(this.#analyser);
     source.connect(capture);

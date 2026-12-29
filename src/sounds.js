@@ -4,6 +4,7 @@
 //   held      goes on until stopped, rather than dying away
 //   repeat    for the others, seconds before the note is played again
 //   borrow    use recordings this many semitones lower, sped up
+//   scratch   what a muted strum sounds like: from one of SCRATCHES, and how fast, 1 being as recorded
 
 export const SOUNDS = [
   { id: 'none', name: 'None' }, // Only shows the note

@@ -35,7 +35,7 @@ D|-----------------|-------------------|
 |----------|
 `);
   assert.deepEqual([name, tab.tuning, tab.capo, tab.bpm, remarks], ['Some Song - Some Band', 'drop-d', 2, 96, []]);
-  assert.equal(show(tab), '4:0 3:0 2:3 3:0 4:0 2:3 3:0 - | 3:5h+5:x 3:7p 3:5 - 2:12br~+3:(7 - - 4:7\\ |  / 1:0+2:1+3:0+4:2+5:3 2:0 3:2/ 3:4 | -');
+  assert.equal(show(tab), '4:0 3:0 2:3 3:0 4:0 2:3 3:0 - | 3:5h+5:x 3:7p 3:5 - 2:12br~+3:(7 - - 4:7\\ | 1:0+2:1+3:0+4:2+5:3 2:0 3:2/ 3:4 | -');
   assert.deepEqual(tab.columns.slice(0, 5).map((c) => c.above.length), [0, 1, 1, 1, 1]);
 });
 
@@ -82,4 +82,11 @@ test('text is told apart from tabs in it, and keeps what it does not say', () =>
   // Shown at another width, it is still the same tab
   const wide = readTab(tabToText(put(tab, 6, 2, 9), 40)).tab;
   assert.equal(show(wide).replace(/[ |-]+$/, ''), show(put(tab, 6, 2, 9)).replace(/[ |-]+$/, ''));
+});
+
+test('headings begin a bar, but only parts begin a line', () => {
+  const bar = (end) => ['e', 'B', 'G', 'D', 'A', 'E'].map((name) => `${name}|-0-2-${end}`).join('\n');
+  const { tab } = readTab(`[Intro]\n${bar('-')}\n\nVerse:\n${bar('|')}\n\n[Part 2]\n${bar('|')}`);
+  assert.equal(tab.starts.length, 2);
+  assert.equal(tab.columns.slice(0, tab.starts[1]).filter((column) => column.bar).length, 2);
 });

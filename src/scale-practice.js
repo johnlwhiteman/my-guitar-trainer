@@ -1,6 +1,7 @@
 // Practice with scales: one is chosen, and written out as a tab to play along with, in one place on the neck, on some of the
 // strings, or with so many notes on each. The fretboard shows where the scale is, and each note as it is played.
 
+import { ask } from './ask.js';
 import { RHYTHMS, writeExercise } from './exercise.js';
 import { Fretboard } from './fretboard.js';
 import { say } from './notice.js';
@@ -8,18 +9,20 @@ import { noteName } from './notes.js';
 import { ScaleSound } from './scale-sound.js';
 import { fillScaleChoices, listScales, setUpPitch } from './scale-view.js';
 import { degreeNames, findScale, fullName, namesOf, ownScale, placesFor, positionsOf, stringSets } from './scales.js';
-import { makeHead } from './tab-head.js';
+import { makeHead, speeds } from './tab-head.js';
+import { drawTextLines } from './tab-as-text.js';
 import { drawTabLines } from './tab-picture.js';
 import { tabSteps } from './tab-steps.js';
-import { setUpMenu } from './toolbar.js';
+import { labelItems, setUpMenu } from './toolbar.js';
 import { Transport } from './transport.js';
 
 const $ = (id) => document.getElementById(id);
 
 const PADDING = 24; // Beside the tab, at both sides together
-const SHOWS = { board: 'Fretboard', info: 'Info', score: 'Score', tab: 'Tab' };
+const SHOWS = { beats: 'Beats', board: 'Fretboard', info: 'Info', score: 'Score', tab: 'Tabs', text: 'Text' };
 const COUNTS = ['One String', 'Two Strings', 'Three Strings', 'Four Strings'];
-const EACH = [2, 3, 4]; // Notes to a string
+const EACH = [2, 3, 4]; // Notes to a string, which are listed
+const OTHER = 'other';
 
 /** A list of choices under a name. */
 function groupOf(label, options) {
@@ -74,8 +77,7 @@ export class ScalePractice {
     choose('drill-position', (position) => ({ position }));
     choose('drill-rhythm', (rhythm) => ({ rhythm }));
     choose('drill-strings', (strings) => ({ strings }));
-    choose('drill-each', (each) => ({ each: Number(each) }));
-    $('drill-each').append(new Option('Any', 0), ...EACH.map((each) => new Option(each)));
+    $('drill-each').addEventListener('change', () => this.#chooseEach($('drill-each').value));
     this.#showPitch = setUpPitch('drill', store, (changes) => this.#change(changes));
     $('drill-genre').addEventListener('change', () => this.#list());
     $('drill-search').addEventListener('input', () => this.#list());
@@ -89,9 +91,14 @@ export class ScalePractice {
       } else return;
       event.preventDefault();
     });
-    setUpMenu('drill-menu', $('view-scale-practice'), [...items, {
-      id: 'drill-show-numbers', name: 'Numbers of the Scale', on: () => store.chosen().label === 'degrees',
-      act: () => this.#change({ label: store.chosen().label === 'degrees' ? 'notes' : 'degrees' }),
+    setUpMenu('drill-menu', $('view-scale-practice'), items, [{
+      title: 'On the Strings',
+      items: labelItems('drill-labels', () => store.chosen().labels, (labels) => this.#change({ labels })),
+    }, {
+      items: [{
+        id: 'drill-show-numbers', name: 'Numbers of the Scale', on: () => store.chosen().label === 'degrees',
+        act: () => this.#change({ label: store.chosen().label === 'degrees' ? 'notes' : 'degrees' }),
+      }],
     }]);
     let width = 0;
     new ResizeObserver(() => {
@@ -144,6 +151,29 @@ export class ScalePractice {
     this.#write();
     this.#draw();
     this.#transport.refresh();
+  }
+
+  /** The most notes that there is room for on every string, somewhere on the neck. */
+  get #mostEach() {
+    const ready = this.#store.board();
+    const { strings, root } = this.#store.chosen();
+    let most = 0;
+    while (most < ready.frets && positionsOf(ready, this.#scale.steps, root, { strings, each: most + 1 }).length) most++;
+    return most;
+  }
+
+  /** Takes how many notes to play on each string, or asks for it. */
+  async #chooseEach(value) {
+    if (value !== OTHER) {
+      this.#change({ each: Number(value) });
+      return;
+    }
+    const { each } = this.#where;
+    $('drill-each').value = each; // Until there is another
+    const max = this.#mostEach;
+    if (!max) return;
+    const { answer, name } = await ask(`Notes per String, 1 to ${max}`, { answers: [['yes', 'OK'], ['', 'Cancel']], number: { min: 1, max, value: each || Math.min(3, max) } });
+    if (answer === 'yes') this.#change({ each: Number(name) });
   }
 
   /** Writes out the exercise. */
@@ -222,25 +252,26 @@ export class ScalePractice {
     const { show, root } = this.#store.chosen();
     const { steps } = this.#scale;
     const { tuning, tunings, capo } = this.#store.board();
-    const { range } = this.#transport;
+    const { pace } = this.#transport;
     const chosen = (id) => $(id).selectedOptions[0]?.text ?? '';
     const head = show.info ? [makeHead([`Notes: ${[...namesOf(steps, root).values()].join(' ')}`, `Formula: ${degreeNames(steps).join(' ')}`], [
-      ['Tuning', tunings.find(({ id }) => id === tuning).name, 'drill-tuning'], ['Capo', capo || 'None', 'drill-capo'], ['Transpose', $('drill-transpose').value.replace('-', '−'), 'drill-transpose'],
-      ['Root', namesOf(steps, root).get(0), 'drill-root'], ['Strings', chosen('drill-strings'), 'drill-strings'], ['Notes per String', chosen('drill-each'), 'drill-each'],
-      ['Position', chosen('drill-position').replace('Position ', ''), 'drill-position'],
-      ['BPM', range ? `${range.from}–${range.to}` : this.#tab.bpm, 'drill-bpm'],
+      ['Tuning', tunings.find(({ id }) => id === tuning).name], ['Capo', capo || 'None'], ['Transpose', $('drill-transpose').value.replace('-', '−')],
+      ['Key', namesOf(steps, root).get(0)], ['Strings', chosen('drill-strings')], ['Notes per String', chosen('drill-each')],
+      ['Position', chosen('drill-position').replace('Position ', '')],
+      ['BPM', pace ? speeds(pace) : this.#tab.bpm],
     ])] : [];
     $('drill-info').replaceChildren(...head);
   }
 
   /** Lists the strings that can be played by themselves, and the positions, and shows which are chosen. */
   #fillPlaces(ready, { positions, position, each }) {
-    const { strings, root } = this.#store.chosen();
+    const { strings } = this.#store.chosen();
     const nameOf = (some) => `${some.length > 1 ? `${some[0] + 1}–${some.at(-1) + 1}` : some[0] + 1}: ${some.map((string) => noteName(ready.strings[string].midi)).join(' ')}`;
     $('drill-strings').replaceChildren(new Option('All', 'all'), ...stringSets(ready).map((sets, i) => groupOf(COUNTS[i], sets.map(({ id, strings: some }) => new Option(nameOf(some), id)))));
     $('drill-strings').value = strings;
     if (!$('drill-strings').value) $('drill-strings').value = 'all'; // Another instrument may not have those
-    for (const option of $('drill-each').options) option.disabled = option.value !== '0' && !positionsOf(ready, this.#scale.steps, root, { strings, each: Number(option.value) }).length;
+    const listed = [...new Set([...EACH, ...(each ? [each] : [])])].sort((a, b) => a - b);
+    $('drill-each').replaceChildren(new Option('Any', 0), ...listed.map((count) => Object.assign(new Option(count), { disabled: count > this.#mostEach })), new Option('Other…', OTHER));
     $('drill-each').value = each;
     $('drill-position').replaceChildren(...(each && positions.length ? [] : [new Option('Whole Fretboard', 'all')]), ...positions.map(({ id, name }) => new Option(name, id)));
     $('drill-position').value = position;
@@ -251,7 +282,6 @@ export class ScalePractice {
     const look = this.#store.look();
     const { root, rhythm, show } = this.#store.chosen();
     const where = this.#where;
-    const { steps } = this.#scale;
     $('drill-name').textContent = fullName(this.#scale, root);
     $('drill-instrument').value = ready.id;
     $('drill-tuning').replaceChildren(...this.#store.tuningOptions(ready));
@@ -270,12 +300,11 @@ export class ScalePractice {
   }
 
   #drawLines() {
-    const { show, rhythm } = this.#store.chosen();
+    const { show, rhythm, labels } = this.#store.chosen();
     this.#mark = null;
-    this.#lines = drawTabLines(this.#tab, {
-      width: Math.max(320, $('drill-sheet').clientWidth - PADDING) / this.#store.zoom(), tabbed: show.tab, scored: show.score, fingered: true, even: true,
-      column: Number(rhythm) > 2 ? 22 : undefined,
-      labelOf: (cell) => cell.fret,
+    const width = Math.max(320, $('drill-sheet').clientWidth - PADDING) / this.#store.zoom();
+    this.#lines = show.text ? drawTextLines(this.#tab, { width, scored: show.score, counted: show.beats }) : drawTabLines(this.#tab, {
+      width, tabbed: show.tab, scored: show.score, counted: show.beats, labels, fingered: true, even: true, column: Number(rhythm) > 2 ? 22 : undefined,
     });
     $('drill-lines').replaceChildren(...this.#lines.map(({ box }) => box));
   }
